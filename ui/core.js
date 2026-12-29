@@ -69,8 +69,28 @@ function table(el, id, {rows, cols, filters = [], open, sort, search = r => r.na
   return {draw, state: st};
 }
 
-function drawer(html) { $("#dbody").onclick = null; $("#dbody").innerHTML = html; $("#drawer").hidden = false; $("#drawer").scrollTop = 0; }
-function closeDrawer() { $("#drawer").hidden = true; }
+/* The side window. Pages opened from it are kept whole (contents, buttons, scroll position) so Back returns to them. */
+const D = {html: null, past: []};
+function drawer(html) {
+  const b = $("#dbody"), d = $("#drawer");
+  if (!d.hidden && html !== D.html) { D.past.push({html: D.html, nodes: [...b.childNodes], onclick: b.onclick, y: d.scrollTop}); D.past = D.past.slice(-50); }
+  D.html = html; b.onclick = null; b.replaceChildren(); b.innerHTML = html; d.hidden = false; d.scrollTop = 0; $("#dback").disabled = !D.past.length;
+}
+function drawerBack() {
+  const p = D.past.pop(), b = $("#dbody"); if (!p) return;
+  D.html = p.html; b.replaceChildren(...p.nodes); b.onclick = p.onclick; $("#drawer").scrollTop = p.y; $("#dback").disabled = !D.past.length;
+}
+function closeDrawer() { $("#drawer").hidden = true; D.past = []; D.html = null; $("#dback").disabled = true; }
+/* A new save numbers everything afresh: point the links of open and past pages at the same people and places. */
+function relinkDrawer(old) {
+  const kinds = {hero: "heroes", clan: "clans", kingdom: "kingdoms", settlement: "settlements", party: "parties"}, now = {};
+  for (const root of [$("#dbody"), ...D.past.flatMap(p => p.nodes)]) for (const a of root.querySelectorAll ? [...(root.matches("[data-open]") ? [root] : []), ...$$("[data-open]", root)] : []) {
+    const k = kinds[a.dataset.open]; if (!k) continue;
+    const id = a.dataset.id, was = old[k].get(id.startsWith("live:") ? id : +id);
+    const is = was && (now[k] ||= new Map(S.w[k].map(x => [x.sid, x]))).get(was.sid);
+    if (is) a.dataset.id = is.id; else a.removeAttribute("data-open");
+  }
+}
 
 function ask(title, body, okText, onOk) {
   const d = document.createElement("dialog");

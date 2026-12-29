@@ -11,7 +11,9 @@ import struct
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
-VERSION = 1
+VERSION = 2
+IDS = 1060
+BLOCKED = 99
 SIZE = 3072
 TILES, TILE = 16, 256
 PLAIN, DESERT, SNOW, FOREST, STEPPE, FORD, MOUNTAIN, LAKE, WATER, RIVER, CANYON, RURAL = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14
@@ -68,22 +70,23 @@ class MapArt:
         return "%d-%d-%s" % (VERSION, SIZE, "-".join("%x" % (int(p.st_mtime) ^ p.st_size) for p in parts))
 
     def get(self):
-        """{'world': units across, 'look': data url, 'biome': data url, 'land': data url, 'legend': [...]}"""
+        """{'world': units across, 'look': data url, 'biome': data url, 'land': data url, 'ids': data url, 'legend': [...]}"""
         meta, key = self.cache / "map.json", self._key()
-        names = {"look": "map-look.jpg", "biome": "map-biome.jpg", "land": "map-land.png"}
+        names = {"look": "map-look.jpg", "biome": "map-biome.jpg", "land": "map-land.png", "ids": "map-ids.png"}
         try:
             info = json.loads(meta.read_text("utf-8"))
         except (OSError, ValueError):
             info = {}
         if info.get("key") != key or not all((self.cache / n).exists() for n in names.values()):
             self.cache.mkdir(parents=True, exist_ok=True)
-            look, biome, land, used = self.render()
+            look, biome, land, ids, used = self.render()
             look.save(self.cache / names["look"], quality=88)
             biome.save(self.cache / names["biome"], quality=88)
             land.save(self.cache / names["land"])
+            ids.save(self.cache / names["ids"])
             info = {"key": key, "world": self.world, "used": sorted(used)}
             meta.write_text(json.dumps(info), "utf-8")
-        out = {"world": info["world"], "legend": [list(BIOME[k]) for k in BIOME if k in info["used"] or k in (RIVER, WATER)]}
+        out = {"world": info["world"], "legend": [[*BIOME[k], k] for k in BIOME if k in info["used"] or k in (RIVER, WATER)]}
         for k, n in names.items():
             out[k] = "data:image/%s;base64,%s" % ("png" if n.endswith("png") else "jpeg", base64.b64encode((self.cache / n).read_bytes()).decode())
         return out
@@ -227,7 +230,21 @@ class MapArt:
         biome = self._relief(biome, shade, 0.55)
         biome = self._water(biome, water, rgb[RIVER], rgb[WATER])
         land = water.resize((424, 424), Image.Resampling.BILINEAR).point(lambda v: 255 if v < 128 else 0)
-        return look, biome, land, used
+        return look, biome, land, self._ids(polys, water, north), used
+
+    @staticmethod
+    def _ids(polys, water, north):
+        """The terrain type of every spot, for the page to look up under the mouse."""
+        ids = Image.new("L", (IDS, IDS), BLOCKED)
+        d, k = ImageDraw.Draw(ids), IDS / SIZE
+        for t, pts in polys:
+            d.polygon([(x * k, y * k) for x, y in pts], fill=t, outline=t)
+        free = ids.point(lambda v: 255 if v == BLOCKED else 0)
+        small = (IDS, IDS)
+        cold = ImageChops.multiply(free, north.resize(small).point(lambda v: 255 if v > 172 else 0))
+        ids.paste(SNOW, mask=cold)
+        ids.paste(WATER, mask=ImageChops.multiply(free, water.resize(small).point(lambda v: 255 if v > 127 else 0)))
+        return ids
 
     @staticmethod
     def _relief(im, shade, strength):

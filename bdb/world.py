@@ -1,5 +1,6 @@
 """Turns a decoded save into the tables the UI shows."""
 import re
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 
 from .save import Save
@@ -40,6 +41,8 @@ class World:
         self.camp = s.all(C + "Campaign")[0]
         self.now = s.obj(self.camp["MapTimeTracker"])["_numTicks"]
         self.mgr = s.obj(self.camp["CampaignObjectManager"])
+        self._read_built()
+        self._read_custom()
         self._read_crafted()
         self._read_core(prices)
 
@@ -67,6 +70,69 @@ class World:
                 self._bstore = dict(self.s.items(o.get("_behaviorDict")))
         o = self.s.obj(self._bstore.get(name))
         return dict(self.s.items(o.get("_records"))) if o else {}
+
+    def _read_built(self):
+        """Towns and villages built with the Player Settlement mod: it keeps their definitions, as XML, in the save."""
+        self.built = {}
+        todo = list(self._behavior("BannerlordPlayerSettlement.Behaviours.PlayerSettlementBehaviour").values())
+        seen = set()
+        ref = lambda v: v.split(".", 1)[-1] if v else None
+        while todo:
+            v = todo.pop()
+            if isinstance(v, str) and v.startswith("<Settlement"):
+                try:
+                    root = ET.fromstring(v)
+                except ET.ParseError:
+                    continue
+                for x in root.iter("Settlement"):
+                    comp = next(iter(x.find("Components") if x.find("Components") is not None else ()), None)
+                    if comp is None or comp.tag not in ("Town", "Village"):
+                        continue
+                    kind = "Castle" if comp.get("is_castle") == "true" else comp.tag
+                    name = re.sub(r"\{=[^}]*\}", "", x.get("name") or "").strip()
+                    self.built[x.get("id")] = {"id": x.get("id"), "name": name, "type": kind, "culture": ref(x.get("culture")),
+                                               "x": float(x.get("posX") or 0), "y": float(x.get("posY") or 0), "village_type": ref(comp.get("village_type"))}
+            elif isinstance(v, tuple) and v and v[0] in ("o", "c") and v not in seen:
+                seen.add(v)
+                if v[0] == "c":
+                    todo += [y for e in self.s.items(v) for y in (e if isinstance(e, tuple) and len(e) == 2 and not isinstance(e[0], str) else (e,))]
+                elif self.s.obj(v):
+                    o = self.s.obj(v)
+                    if not o.type.startswith("TaleWorlds."):
+                        todo += list(o.values())
+
+    def _read_custom(self):
+        """Troops made with the Retinues mod: their own name, and what they are judging by the gear they carry."""
+        self.custom = {}
+        b = self._behavior("Retinues.Troops.FactionBehavior")
+        todo, seen = [v for v in b.values()], set()
+        while todo:
+            v = todo.pop()
+            if not (isinstance(v, tuple) and v and v[0] in ("o", "c")) or v in seen:
+                continue
+            seen.add(v)
+            if v[0] == "c":
+                todo += [y for e in self.s.items(v) for y in (e if isinstance(e, tuple) and len(e) == 2 and not isinstance(e[0], str) else (e,))]
+                continue
+            o = self.s.obj(v)
+            if not o or o.type.startswith("TaleWorlds."):
+                continue
+            todo += list(o.values())
+            sid = o.get("2:1")
+            if not (isinstance(sid, str) and isinstance(o.get("2:3"), str)):
+                continue
+            gear, group = self.s.obj(o.get("2:8")), None
+            sets = [x for x in self.s.items(gear.get("2:1")) if isinstance(x, str)] if gear and isinstance(gear.get("2:1"), tuple) else []
+            if sets:
+                slots = dict(re.findall(r"\+(\d+)-([^@+]*)-?@", sets[0]))
+                bow = any(self.items.get((slots.get(str(i)) or "").rstrip("-"), {}).get("type") in ("Bow", "Crossbow", "Sling") for i in range(4))
+                horse = bool((slots.get("10") or "").rstrip("-"))
+                group = ("Horse Archer" if bow else "Cavalry") if horse else "Ranged" if bow else "Infantry"
+            self.custom[sid] = {"name": o["2:3"], "group": group}
+
+    def _troop_group(self, ch):
+        sid, origin = ch.get("StringId"), self._sid(ch.get("_originCharacter"))
+        return next((t["group"] for t in (self.troops.get(sid), self.custom.get(sid), self.troops.get(origin)) if t and t["group"]), None)
 
     # --- crafted weapons ---------------------------------------------------
     def _read_crafted(self):
@@ -154,6 +220,7 @@ class World:
             hero = self._oid(ch.get("_heroObject"))
             t = self.troops.get(ch.get("StringId"))
             name = (self.heroes[hero]["name"] if hero in self.heroes else t["name"] if t
+                    else self.custom[ch["StringId"]]["name"] if ch.get("StringId") in self.custom
                     else self.s.text(ch.get("_basicName")) or (ch.get("StringId") or "?").replace("_", " ").title())
             out.append({"name": name, "hero": hero, "troop": t["id"] if t else None, "count": n, "wounded": w,
                         "tier": t["tier"] if t else None, "group": t["group"] if t else None})
@@ -162,29 +229,34 @@ class World:
     def _read_parties(self):
         s = self.s
         self._party_obj = {}
-        self.garrison, self.militia, self.guard_pos = {}, {}, {}
+        self.garrison, self.militia, self.guard_pos, self.guard = {}, {}, {}, {}
         for p in s.all(C + "Party.MobileParty"):
             comp = s.obj(p.get("_partyComponent"))
             kind = comp.type.split(".")[-1].replace("PartyComponent", "") if comp else "Other"
             base = s.obj(p.get("Party"))
             if not base:
                 continue
-            _, total, wounded = self._roster(base.get("MemberRoster"))
+            rows, total, wounded = self._roster(base.get("MemberRoster"))
             pos = (p.get("_position") or {}).get("_position") or (0, 0)
             if kind in ("Garrison", "Militia"):
                 home = self._oid(comp.get("Settlement") or comp.get("_settlement"))
                 if home:
                     (self.garrison if kind == "Garrison" else self.militia)[home] = total
                     self.guard_pos[home] = pos
+                    if kind == "Garrison":
+                        g = self.guard[home] = {"foot": 0, "bow": 0, "horse": 0, "other": 0}
+                        for cid, n, _ in rows:
+                            g[{"Infantry": "foot", "Ranged": "bow", "Cavalry": "horse", "Horse Archer": "horse"}.get(self._troop_group(s.obj(cid)), "other")] += n
                 continue
             leader = self._oid(comp.get("_leader") or comp.get("_owner") or comp.get("<Owner>k__BackingField") or comp.get("Owner")) if comp else None
             self._party_obj[p.id] = (p, base)
+            face = p.get("Bearing") or (0, 0)
             self.parties[p.id] = {
                 "id": p.id, "sid": p.get("StringId"), "kind": "Lord" if kind == "Lord" else kind, "x": round(pos[0], 1), "y": round(pos[1], 1), "troops": total,
                 "wounded": wounded, "leader": leader, "clan": self._oid(p.get("_actualClan")),
                 "in": self._oid(p.get("_currentSettlement")), "army": self._oid(p.get("_army")),
                 "target": self._oid(p.get("_targetSettlement")), "behavior": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", p.get("_defaultBehavior") or ""),
-                "food": 0, "main": p.id == self._oid(self.camp.get("MainParty"))}
+                "dir": [round(face[0], 2), round(face[1], 2)] if any(face) and all(abs(v) < 2 for v in face) else None, "main": p.id == self._oid(self.camp.get("MainParty"))}
 
     def _read_settlements(self, setts, prices):
         s = self.s
@@ -197,7 +269,8 @@ class World:
             kind = comp.type.split(".")[-1]
             if kind not in ("Town", "Village", "Hideout"):
                 continue
-            st = self.sett_static.get(o["StringId"])
+            built = self.built.get(o["StringId"])
+            st = self.sett_static.get(o["StringId"]) or (built if built and built["name"] else None)
             if kind == "Town" and (st["type"] == "Castle" if st else "castle" in o["StringId"]):
                 kind = "Castle"
             pos = (st["x"], st["y"]) if st else self.guard_pos.get(o.id)
@@ -208,11 +281,11 @@ class World:
                 name = "Player-built %s %d" % (kind.lower(), extra)
             r = {"id": o.id, "sid": o["StringId"], "name": name, "type": kind, "x": pos and round(pos[0], 1), "y": pos and round(pos[1], 1),
                  "culture": st["culture"] if st else None, "visited": bool(o.get("HasVisited")), "besieged": bool(o.get("SiegeEvent")),
-                 "militia": self.militia.get(o.id, 0), "bound": None, "clan": None, "added": st is None}
+                 "militia": self.militia.get(o.id, 0), "bound": None, "clan": None, "added": o["StringId"] not in self.sett_static}
             if kind in ("Town", "Castle"):
                 r.update(clan=self._oid(comp.get("_ownerClan")), prosperity=round(comp.get("_prosperity") or 0),
                          loyalty=round(comp.get("_loyalty") or 0), security=round(comp.get("_security") or 0),
-                         food=round(comp.get("FoodStocks") or 0), garrison=self.garrison.get(o.id, 0),
+                         food=round(comp.get("FoodStocks") or 0), garrison=self.garrison.get(o.id, 0), guard=self.guard.get(o.id),
                          governor=self._oid(comp.get("_governor")), gold=comp.get("Gold") or 0,
                          rebellious=bool(comp.get("InRebelliousState")))
                 if r["clan"] in self.clans:

@@ -61,7 +61,7 @@ const OPEN = {
   async settlement(id) {
     const s = {...await call("settlement", {id: +id}), ...pick(sett(+id), ["clan", "kingdom", "prosperity", "loyalty", "security", "food", "besieged", "name"])}, st = S.by.settlements.get(s.sid);
     const v = S.by.villages.get(s.village_type);
-    drawer(`<h1>${esc(s.name)}</h1><p class="mute">${esc(s.type)}${s.besieged ? ", <span class='bad'>under siege</span>" : ""}${s.state && s.state !== "Normal" ? ", " + esc(words(s.state)) : ""}</p>
+    drawer(`<h1>${esc(s.name)}</h1><p class="mute">${esc(s.type)}${s.besieged ? ", <span class='bad'>under siege</span>" : ""}${s.state && s.state !== "Normal" ? ", " + esc(words(s.state)) : ""}</p>${pinButton(s.sid, sett(+id)?.x)}
       ${kv([["Owner", clanLink(s.clan)], ["Kingdom", realm(s.kingdom)], s.bound && ["Belongs to", settLink(s.bound)], s.prosperity != null && ["Prosperity", num(s.prosperity)], s.loyalty != null && ["Loyalty", num(s.loyalty)], s.security != null && ["Security", num(s.security)], s.food != null && ["Food stocks", num(s.food)], s.garrison != null && ["Garrison", num(s.garrison)], ["Militia", num(s.militia)], s.hearth != null && ["Hearths", num(s.hearth)], s.governor !== undefined && ["Governor", heroLink(s.governor)]])}
       ${v ? `<h3>Produces (${esc(v.name)})</h3>${v.makes.map(m => `<span class="chip">${esc(m.name)} ${m.per_day}/day</span>`).join("")}` : ""}${s.villages.length ? `<h3>Villages</h3>${s.villages.map(settLink).join(", ")}` : ""}
       ${s.notables.length ? `<h3>Notables</h3>${s.notables.map(n => `<div class="row sp"><span>${heroLink(n)} <small class="mute">${esc(words(hero(n).occupation))}</small></span>${rel(hero(n).relation)}</div>`).join("")}` : ""}
@@ -77,7 +77,7 @@ const OPEN = {
   },
   policy(id) { const p = S.by.policies.get(id); if (p) drawer(`<h1>${esc(p.name)}</h1><p style="margin-top:10px">${esc(p.text)}</p><h3>Effects</h3>${p.effects.map(x => `<p>${esc(x)}</p>`).join("")}<h3>Ideology</h3>${ideology(p)}`); },
   perk(id) { const p = S.by.perks.get(id); if (p) drawer(`<h1>${esc(p.name)}</h1><p class="mute">${esc(skillName(p.skill))} ${p.level}</p><h3>${esc(words(p.primary_role))}</h3><p>${esc(p.primary)}</p>${p.secondary ? `<h3>${esc(words(p.secondary_role))}</h3><p>${esc(p.secondary)}</p>` : ""}${p.alt ? `<h3>Alternative</h3>${link("perk", p.alt, S.by.perks.get(p.alt)?.name)}` : ""}`); },
-  place(id) { const s = S.by.settlements.get(id); if (!s) return; const v = S.by.villages.get(s.village_type); drawer(`<h1>${esc(s.name)}</h1><p class="mute">${esc(s.type)}, ${esc(cultureName(s.culture))}</p>${v ? `<h3>Produces</h3>${v.makes.map(m => `<span class="chip">${esc(m.name)} ${m.per_day}/day</span>`).join("")}` : ""}<p style="margin-top:12px">${esc(s.text)}</p>`); },
+  place(id) { const s = S.by.settlements.get(id); if (!s) return; const v = S.by.villages.get(s.village_type); drawer(`<h1>${esc(s.name)}</h1><p class="mute">${esc(s.type)}, ${esc(cultureName(s.culture))}</p>${pinButton(s.id, s.x)}${v ? `<h3>Produces</h3>${v.makes.map(m => `<span class="chip">${esc(m.name)} ${m.per_day}/day</span>`).join("")}` : ""}<p style="margin-top:12px">${esc(s.text)}</p>`); },
   text(id) { const [k, i] = id.split("|"), x = S.by[k].get(i); if (x) drawer(`<h1>${esc(x.name)}</h1><p style="margin-top:12px">${esc(x.text || "")}</p>${x.makes ? x.makes.map(m => `<span class="chip">${esc(m.name)} ${m.per_day}/day</span>`).join("") : ""}`); },
 };
 const pick = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));

@@ -35,7 +35,12 @@ function applyLive(d) {
   const old = new Map(S.w.parties.map(p => [p.sid, p])), at = new Map(d.heroes.map(h => [h[0], h[3]]));
   S.w.parties = d.parties.map(([s, x, y, n, lead, cl, kind, me, inside, target, army]) => {
     const p = old.get(s) || {id: "live:" + s, sid: s, kind, wounded: 0, behavior: "", army: null, target: null, main: !!me};
-    if (p.x != null && Math.hypot(p.x - x, p.y - y) > .01) M.move.set(s, {...partyPos(p), t: now});
+    if (p.x != null && Math.hypot(p.x - x, p.y - y) > .01) {
+      const from = partyPos(p), a = partyAngle(p), d = [x - p.x, y - p.y];
+      M.move.set(s, {x: from.x, y: from.y, t: now});
+      if (a != null) M.turn.set(s, {a, t: now});
+      p.dir = d;
+    }
     Object.assign(p, {x, y, troops: n, leader: id("heroes", lead) ?? (lead ? p.leader : null), clan: id("clans", cl) ?? p.clan ?? null, in: id("settlements", inside === undefined ? at.get(lead) : inside)});
     if (target !== undefined) Object.assign(p, {target: id("settlements", target), army: army ? p.army || 1 : null});
     return p;
@@ -60,7 +65,7 @@ function applyLive(d) {
 }
 window.onPush = (ev, d) => {
   if (!S.w) return;
-  if (ev === "world") { const l = S.live; setWorld(d); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
+  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
   if (ev === "track_error") status("Could not read the newest save yet, trying again");
 };
@@ -94,6 +99,7 @@ $("#find").onkeydown = e => {
 document.addEventListener("click", e => { if (!e.target.closest("#find")) $("#found").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#found").hidden) $("#found").hidden = true; else if (!$("dialog")) closeDrawer(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#find").select(); } });
 $("#dclose").onclick = closeDrawer;
+$("#dback").onclick = drawerBack;
 $("#save").onchange = e => openSave(e.target.value);
 $("#reload").onclick = guard(async () => { const f = $("#save").value; await listSaves(f); await openSave(f); });
 $("#track").onclick = guard(() => S.w ? setTrack(!track) : toast("Pick a save to follow first"));
