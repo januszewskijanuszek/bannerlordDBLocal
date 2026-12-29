@@ -1,0 +1,133 @@
+// Read-only companion module: every few seconds it writes a snapshot of the
+// running campaign to Documents\Mount and Blade II Bannerlord\CalradiaCompanion\live.json.
+// It adds nothing to the campaign or the save file, so it can be removed at any time.
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.MountAndBlade;
+
+namespace CalradiaLive
+{
+    public class SubModule : MBSubModuleBase
+    {
+        private const float Interval = 3f;
+        private float _wait;
+        private bool _failed;
+
+        private static string Folder
+        {
+            get
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Mount and Blade II Bannerlord", "CalradiaCompanion");
+            }
+        }
+
+        protected override void OnApplicationTick(float dt)
+        {
+            base.OnApplicationTick(dt);
+            if (_failed) return;
+            _wait += dt;
+            if (_wait < Interval) return;
+            _wait = 0f;
+            try
+            {
+                if (Campaign.Current == null || Hero.MainHero == null || MobileParty.MainParty == null) return;
+                Write(Snapshot());
+            }
+            catch (IOException) { }      // the app was reading the file; try again next time
+            catch (UnauthorizedAccessException) { }
+            catch (Exception e)          // never disturb the game: report once and stop
+            {
+                _failed = true;
+                try { File.WriteAllText(Path.Combine(Folder, "error.txt"), e.ToString()); } catch (Exception) { }
+            }
+        }
+
+        private static void Write(string json)
+        {
+            Directory.CreateDirectory(Folder);
+            string path = Path.Combine(Folder, "live.json"), tmp = path + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+        }
+
+        private static string N(double v)
+        {
+            return double.IsNaN(v) || double.IsInfinity(v) ? "0" : Math.Round(v, 2).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string Q(string s)
+        {
+            if (s == null) return "null";
+            StringBuilder b = new StringBuilder("\"");
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') b.Append('\\').Append(c);
+                else if (c < ' ') b.Append(' ');
+                else b.Append(c);
+            }
+            return b.Append('"').ToString();
+        }
+
+        private static string Snapshot()
+        {
+            Hero me = Hero.MainHero;
+            MobileParty party = MobileParty.MainParty;
+            StringBuilder b = new StringBuilder(200000);
+            b.Append("{\"game\":").Append(Q(Campaign.Current.UniqueGameId));
+            b.Append(",\"days\":").Append(N(CampaignTime.Now.ToDays));
+            b.Append(",\"player\":{\"gold\":").Append(me.Gold).Append(",\"health\":").Append(me.HitPoints);
+            b.Append(",\"influence\":").Append(N(Clan.PlayerClan.Influence)).Append(",\"renown\":").Append(N(Clan.PlayerClan.Renown));
+            b.Append(",\"troops\":").Append(party.MemberRoster.TotalManCount).Append(",\"wounded\":").Append(party.MemberRoster.TotalWounded);
+            b.Append(",\"prisoners\":").Append(party.PrisonRoster.TotalManCount).Append(",\"morale\":").Append(N(party.Morale));
+            b.Append(",\"food\":").Append(N(party.Food)).Append(",\"speed\":").Append(N(party.Speed));
+            b.Append("},\"heroes\":[");
+            bool first = true;
+            foreach (Hero h in Hero.AllAliveHeroes)
+            {
+                Settlement at = h.CurrentSettlement;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(h.StringId)).Append(',').Append(Q(h.HeroState.ToString())).Append(',');
+                b.Append(Q(h.Clan == null ? null : h.Clan.StringId)).Append(',').Append(Q(at == null ? null : at.StringId)).Append(',');
+                b.Append(h.Gold).Append(',').Append(h == me ? 0 : (int)h.GetRelation(me)).Append(',');
+                b.Append(Q(h.Spouse == null ? null : h.Spouse.StringId)).Append(',').Append(h.IsPregnant ? 1 : 0).Append(',');
+                b.Append(h.PartyBelongedTo == null ? 0 : 1).Append(',').Append(Q(h.Name == null ? null : h.Name.ToString())).Append(']');
+            }
+            b.Append("],\"parties\":[");
+            first = true;
+            foreach (MobileParty p in MobileParty.All)
+            {
+                if (!p.IsActive || p.IsGarrison || p.IsMilitia) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(p.StringId)).Append(',').Append(N(p.GetPosition2D.x)).Append(',').Append(N(p.GetPosition2D.y)).Append(',');
+                b.Append(p.MemberRoster.TotalManCount).Append(',').Append(Q(p.LeaderHero == null ? null : p.LeaderHero.StringId)).Append(',');
+                b.Append(Q(p.ActualClan == null ? null : p.ActualClan.StringId)).Append(',');
+                b.Append(Q(p.IsLordParty ? "Lord" : p.IsCaravan ? "Caravan" : p.IsBandit ? "Bandit" : p.IsVillager ? "Villager" : "Other")).Append(',');
+                b.Append(p.IsMainParty ? 1 : 0).Append(']');
+            }
+            b.Append("],\"settlements\":[");
+            first = true;
+            foreach (Settlement s in Settlement.All)
+            {
+                if (s.Town == null) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(s.StringId)).Append(',').Append(Q(s.OwnerClan == null ? null : s.OwnerClan.StringId)).Append(',');
+                b.Append(N(s.Town.Prosperity)).Append(',').Append(N(s.Town.Loyalty)).Append(',').Append(N(s.Town.Security)).Append(',');
+                b.Append(N(s.Town.FoodStocks)).Append(',').Append(s.IsUnderSiege ? 1 : 0).Append(',').Append(Q(s.Name.ToString())).Append(']');
+            }
+            b.Append("],\"clans\":[");
+            first = true;
+            foreach (Clan c in Clan.All)
+            {
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(c.StringId)).Append(',').Append(Q(c.Kingdom == null ? null : c.Kingdom.StringId)).Append(',').Append(N(c.Influence)).Append(']');
+            }
+            return b.Append("]}").ToString();
+        }
+    }
+}

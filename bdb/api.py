@@ -1,0 +1,193 @@
+"""Everything the interface can ask for. Each public name in API is one call."""
+import json
+import threading
+import time
+from pathlib import Path
+
+import requests
+
+from . import livelink, paths
+from .engine import Engine
+from .gamedata import GameData
+from .optimizer import optimize
+from .save import SaveError, read_metadata
+from .store import Store
+from .world import World
+
+COMMUNITY = "https://bannerlorddb.com/api/community/posts"
+
+
+class Backend:
+    def __init__(self):
+        self.store = Store(paths.USERDATA)
+        self.push = lambda event, data: None
+        self.engine = self.static = self.schema = self.world = None
+        self.save_path = None
+        self.error = None
+        self.ready = threading.Event()
+        self._world_lock = threading.Lock()
+        self._search = 0
+        self.tracking = False
+        self._stop = threading.Event()
+        self._version = ""
+
+    # --- start-up ----------------------------------------------------------
+    def boot(self):
+        try:
+            self.game = paths.find_game(self.store.settings().get("game_dir"))
+            if self.game is None:
+                raise RuntimeError("Bannerlord was not found in your Steam libraries. Add \"game_dir\" to userdata/settings.json.")
+            import xml.etree.ElementTree as ET
+            v = ET.parse(self.game / "Modules/Native/SubModule.xml").getroot().find("Version")
+            self._version = v.get("value")
+            self.engine = Engine(self.game)
+            self.static = {**self.engine.catalog(), **GameData(self.game / "Modules").build()}
+            self.schema = self.engine.schema()
+        except Exception as e:
+            self.error = "%s" % e
+        self.ready.set()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def close(self):
+        self._stop.set()
+
+    # --- calls -------------------------------------------------------------
+    def static_data(self):
+        self.ready.wait()
+        if self.error:
+            raise RuntimeError(self.error)
+        return {**self.static, "version": self._version, "warnings": self.engine.warnings,
+                "settings": self.store.settings(), "live_installed": livelink.installed(self.game)}
+
+    def saves(self):
+        """Saves of the installed game's version line (e.g. every v1.5.x)."""
+        self.ready.wait()
+        line = ".".join(self._version.split(".")[:2]) + "."
+        out = []
+        folder = paths.saves_dir()
+        for p in folder.glob("*.sav") if folder.exists() else ():
+            try:
+                m = read_metadata(p)
+                if not (m.get("ApplicationVersion") or "").startswith(line):
+                    continue
+                out.append({"file": p.name, "character": m.get("CharacterName"), "level": m.get("MainHeroLevel"),
+                            "day": round(float(m.get("DayLong") or 0)), "gold": m.get("MainHeroGold"), "game": m.get("UniqueGameId"),
+                            "saved": int(p.stat().st_mtime)})
+            except (OSError, SaveError, ValueError):
+                continue
+        return sorted(out, key=lambda r: -r["saved"])
+
+    def open_save(self, file):
+        self.ready.wait()
+        p = paths.saves_dir() / Path(file).name
+        if p.suffix != ".sav" or not p.exists():
+            raise ValueError("That save no longer exists")
+        with self._world_lock:
+            w = World(p, self.schema, self.static, self.engine.price_factors)
+            self.world, self.save_path = w, p
+            self._stamp = p.stat().st_mtime_ns
+            self.store.settings({"save": p.name})
+            return {"file": p.name, **w.tables()}
+
+    def _w(self):
+        if self.world is None:
+            raise ValueError("Open a save first")
+        return self.world
+
+    def hero(self, id):
+        return self._w().hero(id)
+
+    def party(self, id):
+        return self._w().party(id)
+
+    def settlement(self, id):
+        return self._w().settlement(id)
+
+    def save_designs(self):
+        return self._w().designs()
+
+    def forge(self, template, design, name="Crafted weapon"):
+        return self.engine.forge(template, design, name)
+
+    def parse_code(self, text):
+        d = self.engine.parse_code(text)
+        return d
+
+    def optimize(self, request):
+        self._search += 1
+        mine = self._search
+        return optimize(self.engine, self.static["pieces"], self.static["templates"], request, lambda: self._search != mine)
+
+    def cancel_optimize(self):
+        self._search += 1
+
+    def list_saved(self, kind):
+        return self.store.list(kind)
+
+    def save_entry(self, kind, entry):
+        if kind == "designs":
+            entry = dict(entry, design=[list(x) for x in self.engine.validate(entry.get("template"), entry.get("design") or [])])
+        return self.store.save(kind, entry)
+
+    def delete_entry(self, kind, id):
+        self.store.delete(kind, id)
+
+    def community(self):
+        """Public posts of the original site, read live and without any account."""
+        r = requests.get(COMMUNITY, params={"profile": "vanilla"}, timeout=12, headers={"Accept": "application/json"})
+        r.raise_for_status()
+        return [{k: p.get(k) for k in ("id", "kind", "name", "description", "payload", "author", "score", "saves", "created_at")}
+                for p in r.json().get("posts", [])]
+
+    # --- tracking ------------------------------------------------------------
+    def track(self, on):
+        self.tracking = bool(on)
+        self._live_stamp = None
+        return {"on": self.tracking, "live": livelink.installed(self.game)}
+
+    def install_live(self, on):
+        if on:
+            livelink.install(self.game)
+        else:
+            livelink.uninstall(self.game)
+        return livelink.installed(self.game)
+
+    def _watch(self):
+        """While tracking: follow new saves of the open campaign, and the live link if it is running."""
+        pending = None
+        while not self._stop.wait(1.0):
+            if not self.tracking or self.world is None:
+                pending = None
+                continue
+            try:
+                self._poll_live()
+                files = [(p.stat().st_mtime_ns, p.stat().st_size, p) for p in paths.saves_dir().glob("*.sav")]
+                stamp, size, newest = max(files, key=lambda f: f[0])
+                if stamp <= self._stamp:
+                    continue
+                if pending != (stamp, size, newest):  # still being written; look again next second
+                    pending = (stamp, size, newest)
+                    continue
+                pending = None
+                self._stamp = stamp
+                if read_metadata(newest).get("UniqueGameId") != self.world.s.meta.get("UniqueGameId"):
+                    continue
+                self.push("world", self.open_save(newest.name))
+            except (OSError, ValueError, SaveError) as e:
+                self.push("track_error", str(e))
+
+    def _poll_live(self):
+        p = paths.live_file()
+        if not p.exists():
+            return
+        st = p.stat()
+        if st.st_mtime_ns == self._live_stamp or time.time() - st.st_mtime > 20:
+            return
+        self._live_stamp = st.st_mtime_ns
+        d = json.loads(p.read_text("utf-8"))
+        if d.get("game") == self.world.s.meta.get("UniqueGameId"):
+            self.push("live", d)
+
+
+API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live")

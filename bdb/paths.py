@@ -7,7 +7,6 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
 USERDATA = APP / "userdata"
-CACHE = APP / "cache"
 UI = APP / "ui"
 
 

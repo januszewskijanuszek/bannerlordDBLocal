@@ -464,6 +464,8 @@ class World:
         for table in (self.heroes, self.settlements, self.clans, self.kingdoms):
             if o.id in table:
                 return table[o.id]["name"]
+        if o.id in self.comp_to_sett:
+            return self.settlements.get(self.comp_to_sett[o.id], {}).get("name")
         if o.type.endswith("TextObject"):
             return self.s.text(ref)
         hero = self._oid(o.get("_heroObject"))
