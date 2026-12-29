@@ -19,6 +19,12 @@ def installed(game):
     return (target(game) / "SubModule.xml").exists()
 
 
+def outdated(game):
+    """True when the copy in the game folder is older than the one this app would install."""
+    f = target(game) / "SubModule.xml"
+    return f.exists() and f.read_bytes() != (paths.APP / "mod" / "SubModule.xml").read_bytes()
+
+
 def build(game, out_dir):
     """Compile against the installed game, so the module always matches its version."""
     if not CSC.exists():

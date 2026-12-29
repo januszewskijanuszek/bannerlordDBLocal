@@ -468,6 +468,21 @@ class Engine:
             return [self._price.GetBasePriceFactor(self._cats[c], v, s, d, False, 0) if c in self._cats else None
                     for c, v, s, d in rows]
 
+    def sell_ratios(self):
+        """{item id: what a town pays, as a share of its market price} without a party's perks."""
+        from TaleWorlds.Core import EquipmentElement, ItemObject
+        self.price_factors([])
+        out = {}
+        with self.lock:
+            for it in self._list(ItemObject):
+                if it.ItemCategory is None or it.Value < 1:
+                    continue
+                f = self._price.GetBasePriceFactor(it.ItemCategory, 1000.0, 50.0, 40.0, True, 0)
+                p = self._price.GetPrice(EquipmentElement(it, None, None, False), None, None, True, 1000.0, 50.0, 40.0)
+                # small goods round badly, so they get the ratio of ordinary trade goods
+                out[it.StringId] = round(min(1.0, p / (it.Value * f)), 3) if it.Value >= 100 else 0.943 if it.IsTradeGood else 0.68
+        return out
+
     # --- save schema ----------------------------------------------------
     def schema(self):
         """Type and field names for save ids, straight from the game's definitions."""

@@ -8,6 +8,9 @@ using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
+using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using TaleWorlds.MountAndBlade;
 
 namespace CalradiaLive
@@ -17,6 +20,7 @@ namespace CalradiaLive
         private const float Interval = 3f;
         private float _wait;
         private bool _failed;
+        private static int _count;
 
         private static string Folder
         {
@@ -96,7 +100,12 @@ namespace CalradiaLive
                 b.Append(Q(h.Clan == null ? null : h.Clan.StringId)).Append(',').Append(Q(at == null ? null : at.StringId)).Append(',');
                 b.Append(h.Gold).Append(',').Append(h == me ? 0 : (int)h.GetRelation(me)).Append(',');
                 b.Append(Q(h.Spouse == null ? null : h.Spouse.StringId)).Append(',').Append(h.IsPregnant ? 1 : 0).Append(',');
-                b.Append(h.PartyBelongedTo == null ? 0 : 1).Append(',').Append(Q(h.Name == null ? null : h.Name.ToString())).Append(']');
+                b.Append(h.PartyBelongedTo == null ? 0 : 1).Append(',').Append(Q(h.Name == null ? null : h.Name.ToString())).Append(',');
+                PartyBase jail = h.PartyBelongedToAsPrisoner;
+                b.Append(Q(h.PartyBelongedTo == null ? null : h.PartyBelongedTo.StringId)).Append(',');
+                b.Append(Q(jail == null || jail.Settlement == null ? null : jail.Settlement.StringId)).Append(',');
+                b.Append(Q(jail == null || jail.MobileParty == null ? null : jail.MobileParty.StringId)).Append(',');
+                b.Append(Q(h.LastKnownClosestSettlement == null ? null : h.LastKnownClosestSettlement.StringId)).Append(']');
             }
             b.Append("],\"parties\":[");
             first = true;
@@ -108,7 +117,10 @@ namespace CalradiaLive
                 b.Append(p.MemberRoster.TotalManCount).Append(',').Append(Q(p.LeaderHero == null ? null : p.LeaderHero.StringId)).Append(',');
                 b.Append(Q(p.ActualClan == null ? null : p.ActualClan.StringId)).Append(',');
                 b.Append(Q(p.IsLordParty ? "Lord" : p.IsCaravan ? "Caravan" : p.IsBandit ? "Bandit" : p.IsVillager ? "Villager" : "Other")).Append(',');
-                b.Append(p.IsMainParty ? 1 : 0).Append(']');
+                b.Append(p.IsMainParty ? 1 : 0).Append(',');
+                b.Append(Q(p.CurrentSettlement == null ? null : p.CurrentSettlement.StringId)).Append(',');
+                b.Append(Q(p.TargetSettlement == null ? null : p.TargetSettlement.StringId)).Append(',');
+                b.Append(p.Army == null ? 0 : 1).Append(']');
             }
             b.Append("],\"settlements\":[");
             first = true;
@@ -127,7 +139,40 @@ namespace CalradiaLive
                 b.Append(first ? "[" : ",["); first = false;
                 b.Append(Q(c.StringId)).Append(',').Append(Q(c.Kingdom == null ? null : c.Kingdom.StringId)).Append(',').Append(N(c.Influence)).Append(']');
             }
-            return b.Append("]}").ToString();
+            b.Append("],\"workshops\":[");
+            first = true;
+            foreach (Workshop w in me.OwnedWorkshops)
+            {
+                if (w.WorkshopType == null || w.Settlement == null) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(w.Settlement.StringId)).Append(',').Append(Q(w.Tag)).Append(',').Append(Q(w.WorkshopType.StringId)).Append(',');
+                b.Append(w.Capital).Append(',').Append(N(w.LastRunCampaignTime.ElapsedDaysUntilNow)).Append(']');
+            }
+            b.Append(']');
+            if (_count++ % 10 == 0) Market(b);   // prices move slowly: every 30 seconds is plenty
+            return b.Append('}').ToString();
+        }
+
+        private static void Market(StringBuilder b)
+        {
+            b.Append(",\"market\":[");
+            bool first = true;
+            var kinds = MBObjectManager.Instance.GetObjectTypeList<ItemCategory>();
+            foreach (Settlement s in Settlement.All)
+            {
+                if (!s.IsTown) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(s.StringId)).Append(',').Append(s.Town.Gold).Append(",{");
+                bool firstKind = true;
+                foreach (ItemCategory c in kinds)
+                {
+                    b.Append(firstKind ? "" : ","); firstKind = false;
+                    b.Append(Q(c.StringId)).Append(":[").Append(Math.Round(s.Town.MarketData.GetPriceFactor(c), 3).ToString(CultureInfo.InvariantCulture));
+                    b.Append(',').Append(s.Town.MarketData.GetItemCountOfCategory(c)).Append(']');
+                }
+                b.Append("}]");
+            }
+            b.Append(']');
         }
     }
 }

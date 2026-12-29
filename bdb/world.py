@@ -180,7 +180,7 @@ class World:
             leader = self._oid(comp.get("_leader") or comp.get("_owner") or comp.get("<Owner>k__BackingField") or comp.get("Owner")) if comp else None
             self._party_obj[p.id] = (p, base)
             self.parties[p.id] = {
-                "id": p.id, "kind": "Lord" if kind == "Lord" else kind, "x": round(pos[0], 1), "y": round(pos[1], 1), "troops": total,
+                "id": p.id, "sid": p.get("StringId"), "kind": "Lord" if kind == "Lord" else kind, "x": round(pos[0], 1), "y": round(pos[1], 1), "troops": total,
                 "wounded": wounded, "leader": leader, "clan": self._oid(p.get("_actualClan")),
                 "in": self._oid(p.get("_currentSettlement")), "army": self._oid(p.get("_army")),
                 "target": self._oid(p.get("_targetSettlement")), "behavior": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", p.get("_defaultBehavior") or ""),
@@ -264,7 +264,10 @@ class World:
             t = self._sid(w.get("WorkshopType"))
             owner = self._oid(w.get("_owner"))
             if t and t != "artisans" and owner:
-                shops[owner].append({"type": t, "settlement": self._oid(w.get("_settlement")), "capital": w.get("Capital") or 0})
+                ran = (w.get("LastRunCampaignTime") or {}).get("_numTicks")
+                shops[owner].append({"id": w.id, "tag": w.get("_tag"), "type": t, "settlement": self._oid(w.get("_settlement")),
+                                     "capital": w.get("Capital") or 0, "start": w.get("InitialCapital") or 10000,
+                                     "idle_days": round((self.now - ran) / TICKS_PER_DAY, 1) if ran else None})
         self.shops = shops
         for i, h in self._hero_obj.items():
             born = (h.get("_birthDay") or {}).get("_numTicks") or 0
@@ -277,13 +280,13 @@ class World:
             party = self._oid(h.get("_partyBelongedTo"))
             prison = s.obj(h.get("PartyBelongedToAsPrisoner"))
             at = self._oid(h.get("_stayingInSettlement"))
-            captor = None
+            captor = captor_at = captor_party = None
             if prison:
-                captor = self._oid(prison.get("Settlement"))
-                mob = self.parties.get(self._oid(prison.get("MobileParty")))
-                if captor in self.settlements:
-                    captor = self.settlements[captor]["name"]
-                elif mob:
+                captor_at = self._oid(prison.get("Settlement"))
+                captor_party = self._oid(prison.get("MobileParty"))
+                if captor_at in self.settlements:
+                    captor = self.settlements[captor_at]["name"]
+                elif captor_party in self.parties:
                     captor = "a mobile party"
                 else:
                     captor = "unknown"
@@ -298,6 +301,7 @@ class World:
                 "children": [self._oid(x) for x in s.items(h.get("_children"))], "ex": [self._oid(x) for x in s.items(h.get("_exSpouses"))],
                 "pregnant": bool(h.get("IsPregnant")), "due": round((due[i] - self.now) / TICKS_PER_DAY) if due.get(i) else None,
                 "party": party if party in self.parties else None, "at": at, "captor": captor,
+                "captor_at": captor_at, "captor_party": captor_party, "last": self._oid(h.get("LastKnownClosestSettlement")),
                 "governor": self._settlement_of(h.get("_governorOf")), "met": bool(h.get("_hasMet")), "romance": romance.get(i),
                 "traits": {k: v for k, v in self._props(h.get("_heroTraits")).items() if v and k in ("Mercy", "Valor", "Honor", "Generosity", "Calculating")},
                 "died": date(died) if dead and died < FOREVER else None, "notable": occ in NOTABLES, "hidden": bool(h.get("HiddenInEncyclopedia"))}
@@ -310,10 +314,57 @@ class World:
             if loc is None and p:
                 loc = p["in"]
             h["where"] = (self.settlements[loc]["name"] if loc in self.settlements else
-                          "Travelling" if p else "Prisoner: %s" % h["captor"] if h["captor"] else "")
+                          "Travelling" if p else "Prisoner: %s" % h["captor"] if h["captor"] else self._whereabouts(h))
             if p and p["leader"] is None:
                 p["leader"] = i
+        for h in self.heroes.values():
+            p = self.parties.get(h["captor_party"])
+            if p and p["leader"] in self.heroes:
+                h["where"] = "Prisoner: %s's party" % self.heroes[p["leader"]]["name"]
+        self._read_own_shops()
         self.family = self._family()
+
+    def _whereabouts(self, h):
+        """For someone who is neither in a party nor in a settlement."""
+        what = {"NotSpawned": "Not in the world yet", "Fugitive": "On the run", "Released": "Just released", "Traveling": "Travelling"}.get(h["state"], "")
+        seen = self.settlements.get(h["last"], {}).get("name")
+        if h["dead"] or h["state"] == "NotSpawned" or not seen:
+            return what
+        return "%s near %s" % (what + ", last seen" if what else "Last seen", seen)
+
+    def _read_own_shops(self):
+        """Warehouse switches and stock behind the player's workshops, and who runs their towns."""
+        b, s = self._behavior("WorkshopsCampaignBehavior"), self.s
+        data = {}
+        for d in s.items(b.get("_workshopData")):
+            d = s.obj(d) if d else None
+            if d:
+                data[self._oid(d.get("Workshop"))] = d
+        stock = {}
+        for e in s.items(b.get("_warehouseRosterPerSettlement")):
+            e = s.obj(e) if isinstance(e, tuple) else e
+            at, roster = (list(e.values()) + [None, None])[:2] if e else (None, None)
+            if at and roster:
+                rows = []
+                for x in s.items((s.obj(roster) or {}).get("_data")):
+                    x = s.obj(x) if isinstance(x, tuple) else x
+                    r = self.item(x.get("EquipmentElement")) if x and x.get("_amount") else None
+                    if r:
+                        rows.append({"id": r["id"], "name": r["name"], "count": x["_amount"]})
+                stock[self._oid(at)] = rows
+        for w in self.shops.get(self.main, []):
+            d = data.get(w["id"]) or {}
+            w.update(from_store=bool(d.get("IsGettingInputsFromWarehouse")), to_store=round(d.get("StockProductionInWarehouseRatio") or 0, 2),
+                     stock=stock.get(w["settlement"], []))
+        for r in self.settlements.values():
+            if r["type"] != "Town":
+                continue
+            comp = s.obj(s.obj(r["id"])["SettlementComponent"])
+            r["shops"] = [dict(w, owner=o) for o, ws in self.shops.items() for w in ws if w["settlement"] == r["id"]]
+            r["warehouse"] = next((x["_currentLevel"] for x in map(s.obj, s.items(comp.get("Buildings")))
+                                   if x and x.get("_currentLevel") and self._sid(x.get("_buildingType")) == "building_settlement_warehouse"), 0)
+            g = self._hero_obj.get(r["governor"])
+            r["governor_merc"] = bool(g and self._props(g.get("_heroPerks")).get("TradeMercenaryConnections"))
 
     def _relation(self, i):
         """The game compares clan leaders for nobles, and the people themselves otherwise."""
@@ -370,7 +421,8 @@ class World:
                 "gold": m["gold"], "influence": clan.get("influence", 0), "renown": clan.get("renown", 0), "tier": clan.get("tier", 0),
                 "version": meta.get("ApplicationVersion"), "party": party and party["id"], "family": self.family,
                 "food": round(float(meta.get("MainPartyFood") or 0)),
-                "workshops": self.shops.get(self.main, []), "unlocked": self.unlocked, "crafted": len(self.crafted)}
+                "workshops": self.shops.get(self.main, []), "unlocked": self.unlocked, "crafted": len(self.crafted),
+                "sweatshops": bool(self._props(self._hero_obj[self.main].get("_heroPerks")).get("StewardSweatshops"))}
 
     def tables(self):
         return {"summary": self.summary(), "heroes": list(self.heroes.values()), "clans": list(self.clans.values()),

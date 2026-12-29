@@ -1,49 +1,4 @@
 "use strict";
-/* Market prices: the save's supply and demand put through the game's own price model, before trade penalties. */
-const TRADE_TABS = [["trade", "Workshops"], ["trade/goods", "Goods"]];
-const basePrice = cat => (S.catPrice ||= (() => { const m = {}; for (const i of S.st.items) if (i.category && (i.type === "Goods" || i.type === "Horse" || i.type === "Animal") && i.value > 0 && !(i.category in m)) m[i.category] = i.value; return m; })())[cat] || 0;
-const priceIn = (town, cat) => { const m = town.market?.[cat]; return m && m[0] != null && basePrice(cat) ? basePrice(cat) * m[0] : null; };
-const catOf = id => S.by.items.get(id)?.category || id;
-const goodName = cat => S.st.items.find(i => i.category === cat && i.type === "Goods")?.name || words(cat);
-function workshopRows() {
-  const out = [];
-  for (const t of S.w.settlements.filter(s => s.type === "Town")) {
-    const made = {};
-    for (const v of S.w.settlements.filter(s => s.bound === t.id && s.type === "Village")) for (const m of S.by.villages.get(v.village_type)?.makes || []) { const c = catOf(m.item); made[c] = (made[c] || 0) + m.per_day; }
-    for (const w of S.st.workshops.filter(w => !w.hidden)) {
-      let profit = 0, known = false, local = 0; const needs = [];
-      for (const p of w.productions) {
-        const cost = p.inputs.reduce((n, [c, k]) => n + (priceIn(t, c) ?? NaN) * k, 0), gain = p.outputs.reduce((n, [c, k]) => n + (priceIn(t, c) ?? NaN) * k, 0);
-        if (Number.isFinite(gain - cost)) { known = true; profit += Math.max(0, gain - cost) * p.speed; }
-        for (const [c] of p.inputs) if (!needs.includes(c)) { needs.push(c); local += made[c] || 0; }
-      }
-      out.push({id: t.id + w.id, name: w.name, town: t, w, profit: known ? Math.round(profit) : null, local, needs});
-    }
-  }
-  return out;
-}
-VIEWS.trade = el => {
-  el.innerHTML = head("Trade", TRADE_TABS, "trade");
-  if (!S.w) { el.innerHTML += needSave(); return; }
-  el.innerHTML += `<p class="mute">Daily margin at today's prices in your save, before wages and the game's market slowdown. Use it to rank towns, not as a promise of income.</p><div id="ws"></div>`;
-  table($("#ws"), "ws", {rows: workshopRows(), sort: "profit", search: r => r.name + " " + r.town.name, filters: [{k: "w", t: "All workshops", o: S.st.workshops.filter(w => !w.hidden).map(w => [w.id, w.name]), f: (r, v) => r.w.id === v}, {k: "k", t: "All kingdoms", o: S.w.kingdoms.filter(k => !k.eliminated).map(k => [k.id, k.name]), f: (r, v) => r.town.kingdom == v}, {k: "l", t: "Any supply", o: [["y", "Villages supply the input"]], f: r => r.local > 0}], height: "calc(100vh - 250px)",
-    cols: [{k: "name", t: "Workshop"}, {k: "town", t: "Town", v: r => r.town.name, h: r => settLink(r.town.id)}, {k: "k", t: "Kingdom", v: r => kingdom(r.town.kingdom)?.name, h: r => realm(r.town.kingdom)}, {k: "profit", t: "Daily margin", r: 1}, {k: "local", t: "Village input / day", r: 1}, {k: "needs", t: "Uses", v: r => r.needs.map(goodName).join(", ")}, {k: "pros", t: "Prosperity", r: 1, v: r => r.town.prosperity}],
-    open: r => drawer(`<h1>${esc(r.name)}</h1><p class="mute">${esc(r.town.name)}</p><p>${esc(r.w.text)}</p>${r.w.productions.map(p => `<h3>${p.speed} runs a day</h3>${kv([...p.inputs.map(([c, n]) => [`Uses ${n} ${goodName(c)}`, num(Math.round(priceIn(r.town, c)))]), ...p.outputs.map(([c, n]) => [`Makes ${n} ${goodName(c)}`, priceIn(r.town, c) ? num(Math.round(priceIn(r.town, c))) : "varies"])])}`).join("")}`)});
-};
-VIEWS["trade/goods"] = el => {
-  el.innerHTML = head("Trade", TRADE_TABS, "trade/goods");
-  if (!S.w) { el.innerHTML += needSave(); return; }
-  const towns = S.w.settlements.filter(s => s.type === "Town"), rows = [];
-  for (const cat of Object.keys(basePrice("") || S.catPrice)) {
-    const p = towns.map(t => ({t, p: priceIn(t, cat), n: t.market?.[cat]?.[1] || 0})).filter(x => x.p != null);
-    if (!p.length || !p.some(x => x.n)) continue;
-    const buy = p.filter(x => x.n > 0).sort((a, b) => a.p - b.p)[0], sell = [...p].sort((a, b) => b.p - a.p)[0];
-    rows.push({id: cat, name: goodName(cat), base: basePrice(cat), buy, sell, spread: Math.round(sell.p - buy.p), ratio: Math.round((sell.p / buy.p - 1) * 100), dist: Math.hypot(sell.t.x - buy.t.x, sell.t.y - buy.t.y), all: p});
-  }
-  el.innerHTML += `<p class="mute">Prices in every town in your save. Click a good to see all towns.</p><div id="gd"></div>`;
-  table($("#gd"), "goods", {rows, sort: "spread", height: "calc(100vh - 250px)", cols: [{k: "name", t: "Good"}, {k: "base", t: "Base price", r: 1}, {k: "b", t: "Cheapest in", v: r => r.buy.t.name, h: r => settLink(r.buy.t.id)}, {k: "bp", t: "Price", r: 1, v: r => Math.round(r.buy.p)}, {k: "bn", t: "In stock", r: 1, v: r => r.buy.n}, {k: "s", t: "Dearest in", v: r => r.sell.t.name, h: r => settLink(r.sell.t.id)}, {k: "sp", t: "Price", r: 1, v: r => Math.round(r.sell.p)}, {k: "spread", t: "Difference", r: 1}, {k: "dist", t: "Distance", r: 1, v: r => Math.round(r.dist)}],
-    open: r => drawer(`<h1>${esc(r.name)}</h1><p class="mute">Base price ${num(r.base)}</p>${[...r.all].sort((a, b) => a.p - b.p).map(x => `<div class="row sp"><span>${settLink(x.t.id)}</span><span class="num">${num(Math.round(x.p))} <small class="mute">${num(x.n)} in stock</small></span></div>`).join("")}`)});
-};
 const P = {on: new Set(), q: "", name: "", lean: ""};
 VIEWS.politics = el => {
   const mine = S.w && kingdom(S.w.summary.kingdom), act = new Set(mine?.policies || []);

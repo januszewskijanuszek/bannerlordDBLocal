@@ -9,6 +9,7 @@ import requests
 from . import livelink, paths
 from .engine import Engine
 from .gamedata import GameData
+from .mapart import MapArt
 from .optimizer import optimize
 from .save import SaveError, read_metadata
 from .store import Store
@@ -26,6 +27,7 @@ class Backend:
         self.error = None
         self.ready = threading.Event()
         self._world_lock = threading.Lock()
+        self._map_lock = threading.Lock()
         self._search = 0
         self.tracking = False
         self._stop = threading.Event()
@@ -42,6 +44,9 @@ class Backend:
             self._version = v.get("value")
             self.engine = Engine(self.game)
             self.static = {**self.engine.catalog(), **GameData(self.game / "Modules").build()}
+            ratios = self.engine.sell_ratios()
+            for i in self.static["items"]:
+                i["sell"] = ratios.get(i["id"], 0.943)
             self.schema = self.engine.schema()
         except Exception as e:
             self.error = "%s" % e
@@ -57,7 +62,13 @@ class Backend:
         if self.error:
             raise RuntimeError(self.error)
         return {**self.static, "version": self._version, "warnings": self.engine.warnings,
-                "settings": self.store.settings(), "live_installed": livelink.installed(self.game)}
+                "settings": self.store.settings(), "live_installed": livelink.installed(self.game), "live_outdated": livelink.outdated(self.game)}
+
+    def map_art(self):
+        """The campaign map drawn from the game's terrain; made once per game version, then cached."""
+        self.ready.wait()
+        with self._map_lock:
+            return MapArt(self.game, paths.USERDATA / "map").get()
 
     def saves(self):
         """Saves of the installed game's version line (e.g. every v1.5.x)."""
@@ -84,10 +95,28 @@ class Backend:
             raise ValueError("That save no longer exists")
         with self._world_lock:
             w = World(p, self.schema, self.static, self.engine.price_factors)
+            self._real_names(w)
             self.world, self.save_path = w, p
             self._stamp = p.stat().st_mtime_ns
             self.store.settings({"save": p.name})
             return {"file": p.name, **w.tables()}
+
+    @staticmethod
+    def _real_names(w):
+        """Settlements added by mods have no name in the save; the live link knows it, even from an earlier session."""
+        try:
+            d = json.loads(paths.live_file().read_text("utf-8"))
+            if d.get("game") != w.s.meta.get("UniqueGameId"):
+                return
+            names = {s[0]: s[7] for s in d["settlements"]}
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return
+        for r in w.settlements.values():
+            if r["added"] and names.get(r["sid"]):
+                for h in w.heroes.values():
+                    if h["where"].endswith(r["name"]):
+                        h["where"] = h["where"][:-len(r["name"])] + names[r["sid"]]
+                r["name"] = names[r["sid"]]
 
     def _w(self):
         if self.world is None:
@@ -150,7 +179,7 @@ class Backend:
             livelink.install(self.game)
         else:
             livelink.uninstall(self.game)
-        return livelink.installed(self.game)
+        return {"installed": livelink.installed(self.game), "outdated": livelink.outdated(self.game)}
 
     def _watch(self):
         """While tracking: follow new saves of the open campaign, and the live link if it is running."""
@@ -190,4 +219,4 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live")
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art")

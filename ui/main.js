@@ -1,5 +1,5 @@
 "use strict";
-const MENU = [["My campaign", [["home", "Overview"], ["people", "Characters"], ["realms", "Realms"], ["chronicle", "Chronicle"]]], ["Player", [["smith", "Smithing"], ["character", "Character builder"], ["equipment", "Equipment"]]], ["Army", [["troops", "Troops"], ["heroes", "Heroes"]]], ["Campaign", [["trade", "Trade"], ["politics", "Politics"], ["quests", "Quests"]]], ["World", [["map", "Map"], ["encyclopedia", "Encyclopedia"], ["community", "Community"]]]];
+const MENU = [["My campaign", [["home", "Overview"], ["people", "Characters"], ["realms", "Realms"], ["chronicle", "Chronicle"]]], ["Player", [["smith", "Smithing"], ["character", "Character builder"], ["equipment", "Equipment"]]], ["Army", [["troops", "Troops"], ["heroes", "Heroes"]]], ["Campaign", [["economy", "Economy"], ["politics", "Politics"], ["quests", "Quests"]]], ["World", [["map", "Map"], ["encyclopedia", "Encyclopedia"], ["community", "Community"]]]];
 let track = false;
 function route() {
   if (!S.st) return;
@@ -26,27 +26,50 @@ async function listSaves(sel) {
   if (sel && l.some(s => s.file === sel)) $("#save").value = sel;
   return l;
 }
-/* Live values from the in-game module, laid over the tables of the open save. */
+/* Live values from the in-game module, laid over the tables of the open save. Fields after index 9 (people) and
+   7 (parties) only exist from module version 1.1 on. */
 function applyLive(d) {
-  const by = S.sid, id = (k, s) => s == null ? null : by[k].get(s)?.id ?? null;
-  for (const [s, name, k, inf] of d.clans.map(c => [c[0], null, c[1], c[2]])) { const c = by.clans.get(s); if (c) { c.kingdom = id("kingdoms", k); c.influence = Math.round(inf); } }
-  for (const [s, state, cl, at, gold, relation, spouse, preg, inParty] of d.heroes) { const h = by.heroes.get(s); if (!h) continue; Object.assign(h, {state, clan: id("clans", cl) ?? h.clan, gold, relation: h.id === S.w.summary.player ? null : relation, spouse: id("heroes", spouse), pregnant: !!preg}); h.where = at ? by.settlements.get(at)?.name || h.where : state === "Prisoner" ? "Prisoner" : inParty ? "Travelling" : h.where; }
+  const by = S.sid, id = (k, s) => s == null ? null : by[k].get(s)?.id ?? null, now = performance.now();
+  for (const [s, k, inf] of d.clans) { const c = by.clans.get(s); if (c) { c.kingdom = id("kingdoms", k); c.influence = Math.round(inf); } }
   for (const [s, cl, p, l, sec, f, siege, name] of d.settlements) { const x = by.settlements.get(s); if (!x) continue; x.clan = id("clans", cl); Object.assign(x, {kingdom: clan(x.clan)?.kingdom ?? null, prosperity: Math.round(p), loyalty: Math.round(l), security: Math.round(sec), food: Math.round(f), besieged: !!siege, name}); }
-  const main = S.w.parties.find(p => p.main), lords = new Map(S.w.parties.filter(p => p.leader).map(p => [p.leader, p]));
-  for (const [s, x, y, n, lead, cl, kind, me] of d.parties) { const p = me ? main : lead && lords.get(id("heroes", lead)); if (p) Object.assign(p, {x, y, troops: n}); }
+  const old = new Map(S.w.parties.map(p => [p.sid, p])), at = new Map(d.heroes.map(h => [h[0], h[3]]));
+  S.w.parties = d.parties.map(([s, x, y, n, lead, cl, kind, me, inside, target, army]) => {
+    const p = old.get(s) || {id: "live:" + s, sid: s, kind, wounded: 0, behavior: "", army: null, target: null, main: !!me};
+    if (p.x != null && Math.hypot(p.x - x, p.y - y) > .01) M.move.set(s, {...partyPos(p), t: now});
+    Object.assign(p, {x, y, troops: n, leader: id("heroes", lead) ?? (lead ? p.leader : null), clan: id("clans", cl) ?? p.clan ?? null, in: id("settlements", inside === undefined ? at.get(lead) : inside)});
+    if (target !== undefined) Object.assign(p, {target: id("settlements", target), army: army ? p.army || 1 : null});
+    return p;
+  }).filter(p => p.troops);
+  S.wb.parties = index(S.w.parties); M.until = now + STEP + 100;
+  const party = new Map(S.w.parties.map(p => [p.sid, p])), alive = new Set();
+  for (const [s, state, cl, stay, gold, relation, spouse, preg, inParty, , pid, jail, jailer, last] of d.heroes) {
+    alive.add(s);
+    const h = by.heroes.get(s); if (!h) continue;
+    const was = h.state;
+    Object.assign(h, {state, clan: id("clans", cl) ?? h.clan, gold, relation: h.id === S.w.summary.player ? null : relation, spouse: id("heroes", spouse), pregnant: !!preg, at: id("settlements", stay)});
+    h.party = pid !== undefined ? party.get(pid)?.id ?? null : inParty ? S.w.parties.find(p => p.leader === h.id)?.id ?? h.party : null;
+    if (jail !== undefined) Object.assign(h, {captor_at: id("settlements", jail), captor_party: party.get(jailer)?.id ?? null, last: id("settlements", last) ?? h.last});
+    const held = h.captor_at ? sett(h.captor_at)?.name : S.wb.parties.has(h.captor_party) ? partyName(S.wb.parties.get(h.captor_party)).replace("Your", "your") : null, seen = sett(h.last)?.name;
+    h.where = state === "Prisoner" ? held ? `Prisoner: ${held}` : was === state ? h.where : "Prisoner" : h.at ? sett(h.at).name : inParty ? "Travelling" : was === state && !/^Trav/.test(h.where) && h.where ? h.where : [({Fugitive: "On the run", Released: "Just released", Traveling: "Travelling"})[state], seen && `last seen near ${seen}`].filter(Boolean).join(", ");
+  }
+  // the module lists everyone alive, so anybody missing has died since the save
+  if (d.heroes.length > 100) for (const h of S.w.heroes) if (!h.dead && h.state !== "Disabled" && !alive.has(h.sid)) Object.assign(h, {dead: true, state: "Dead", died: "since the last save", party: null, at: null});
+  for (const [town, tag, type, capital, idle] of d.workshops || []) { const w = S.w.summary.workshops.find(w => w.settlement === id("settlements", town) && w.tag === tag); if (w) Object.assign(w, {type, capital, idle_days: idle}); }
+  for (const [town, gold, market] of d.market || []) { const t = by.settlements.get(town); if (t) Object.assign(t, {gold, market: {...t.market, ...market}}); }
   S.live = d;
 }
 window.onPush = (ev, d) => {
   if (!S.w) return;
   if (ev === "world") { const l = S.live; setWorld(d); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
-  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true); }
+  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
   if (ev === "track_error") status("Could not read the newest save yet, trying again");
 };
 /* Redraw views that show save data, unless the user is in the middle of something. */
-function refresh(live) {
+function refresh(live, d) {
   const r = location.hash.slice(2) || "home", a = document.activeElement;
   if (/^(smith|character|equipment|troops|heroes|encyclopedia|community|politics)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
-  if (live && !/^(home|map|people|realms)/.test(r)) return;
+  if (live && r === "map") return M.update?.();
+  if (live && !/^(home|people|realms)/.test(r) && !(r === "economy" && d.workshops) && !(/^economy/.test(r) && d.market)) return;
   const y = $("#view").scrollTop, t = $(".tw")?.scrollTop; route();
   setTimeout(() => { $("#view").scrollTop = y; if (t && $(".tw")) $(".tw").scrollTop = t; }, 0);
 }
@@ -73,12 +96,13 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#f
 $("#dclose").onclick = closeDrawer;
 $("#save").onchange = e => openSave(e.target.value);
 $("#reload").onclick = guard(async () => { const f = $("#save").value; await listSaves(f); await openSave(f); });
-$("#track").onclick = guard(async () => {
-  if (!S.w) return toast("Pick a save to follow first");
-  track = !track; const r = await call("track", {on: track});
+$("#track").onclick = guard(() => S.w ? setTrack(!track) : toast("Pick a save to follow first"));
+async function setTrack(on) {
+  const r = await call("track", {on}); track = on;
   $("#track").setAttribute("aria-pressed", track); $("#track").classList.remove("live");
   status(track ? r.live ? "Following new saves and the live link" : "Following new saves of this campaign" : S.w.summary.date);
-});
+  if (location.hash === "#/map") M.update?.();
+}
 window.addEventListener("hashchange", () => { closeDrawer(); route(); });
 async function start() {
   try {
