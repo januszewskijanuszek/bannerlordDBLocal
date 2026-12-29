@@ -1,0 +1,110 @@
+"use strict";
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const num = v => v == null || v === "" ? "–" : (+v).toLocaleString("en-US", {maximumFractionDigits: 2});
+const words = s => String(s || "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, c => c.toUpperCase());
+const S = {st: null, w: null, live: null, by: {}, wb: {}};   // static data, opened save, live values, lookups
+const VIEWS = {};
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many || one + "s"}`;
+
+async function call(name, args) {
+  const r = await window.pywebview.api.call(name, args || {});
+  if (r.error) throw new Error(r.error);
+  return r.ok;
+}
+let toastT;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3500); }
+const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
+
+function index(rows) { const m = new Map(); for (const r of rows) m.set(r.id, r); return m; }
+const cultureName = id => S.by.cultures?.get(id)?.name || (id ? words(id) : "–");
+const itemName = id => S.by.items?.get(id)?.name || words(id);
+const hero = id => S.wb.heroes?.get(id), clan = id => S.wb.clans?.get(id), kingdom = id => S.wb.kingdoms?.get(id), sett = id => S.wb.settlements?.get(id);
+const link = (kind, id, text) => id == null || text == null ? "–" : `<a data-open="${kind}" data-id="${esc(id)}">${esc(text)}</a>`;
+const heroLink = id => hero(id) ? link("hero", id, hero(id).name) : "–";
+const settLink = id => sett(id) ? link("settlement", id, sett(id).name) : "–";
+const clanLink = id => clan(id) ? link("clan", id, clan(id).name) : "–";
+const realm = id => kingdom(id) ? `<span class="sw" style="background:${esc(kingdom(id).color)}"></span>${link("kingdom", id, kingdom(id).name)}` : `<span class="mute">None</span>`;
+const rel = v => v == null ? "–" : `<span class="${v > 0 ? "good" : v < 0 ? "bad" : "mute"}">${v > 0 ? "+" : ""}${v}</span>`;
+const bar = (label, v, max, text) => `<div class="bar"><span>${esc(label)}</span><i><b style="width:${Math.max(0, Math.min(100, v / max * 100))}%"></b></i><span>${text ?? num(v)}</span></div>`;
+const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const head = (title, tabs, cur) => `<div class="head"><h1>${esc(title)}</h1>${tabs ? `<div class="tabs">${tabs.map(([r, t]) => `<a href="#/${r}" class="${r === cur ? "on" : ""}">${esc(t)}</a>`).join("")}</div>` : ""}</div>`;
+const needSave = () => `<div class="empty">Pick a save at the top to see this.</div>`;
+const options = (list, cur, any) => (any ? `<option value="">${esc(any)}</option>` : "") + list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${String(v) === String(cur ?? "") ? " selected" : ""}>${esc(t)}</option>`; }).join("");
+const uniq = a => [...new Set(a.filter(x => x != null && x !== ""))];
+
+/* Table: sorting, search, filters. cols: {k, t, r(right), v(row)->sort value, h(row)->html}
+   filters: {k, t, o:[[value,label]], f(row,value)}  Remembers its state per id. */
+const TS = {};
+function table(el, id, {rows, cols, filters = [], open, sort, search = r => r.name, extra = "", height}) {
+  const st = TS[id] ||= {sort: sort || cols[0].k, dir: null, q: "", f: {}, n: 150};
+  const val = (c, r) => c.v ? c.v(r) : r[c.k];
+  el.innerHTML = `<div class="filters"><input type="search" placeholder="Filter by name" aria-label="Filter by name" value="${esc(st.q)}">` +
+    filters.map((f, i) => `<select data-f="${i}" aria-label="${esc(f.t)}">${options(f.o, st.f[f.k], f.t)}</select>`).join("") + extra +
+    `<span class="n"></span></div><div class="tw" style="max-height:${height || "calc(100vh - 210px)"}"><table><thead></thead><tbody></tbody></table></div>`;
+  let shown = [];
+  const draw = () => {
+    const c = cols.find(c => c.k === st.sort) || cols[0];
+    const q = st.q.toLowerCase();
+    shown = rows.filter(r => (!q || String(search(r) || "").toLowerCase().includes(q)) && filters.every(f => !st.f[f.k] || f.f(r, st.f[f.k])));
+    const dir = st.dir ?? (c.r ? -1 : 1);
+    shown.sort((a, b) => { const x = val(c, a), y = val(c, b); if (x == null || x === "") return y == null || y === "" ? 0 : 1; if (y == null || y === "") return -1; return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * dir; });
+    $("thead", el).innerHTML = `<tr>${cols.map(k => `<th data-k="${k.k}" class="${k.r ? "r " : ""}${k.k === c.k ? "s" : ""}"${k.tip ? ` title="${esc(k.tip)}"` : ""}>${esc(k.t)}${k.k === c.k ? (dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("")}</tr>`;
+    $("tbody", el).innerHTML = shown.slice(0, st.n).map((r, i) => `<tr${open ? ` data-i="${i}"` : ""}>${cols.map(k => `<td class="${k.r ? "r" : ""}${k.wrap ? " wrap" : ""}">${k.h ? k.h(r) : k.r ? num(val(k, r)) : esc(val(k, r) ?? "–")}</td>`).join("")}</tr>`).join("") +
+      (shown.length > st.n ? `<tr><td colspan="${cols.length}"><button data-more>Show ${Math.min(300, shown.length - st.n)} more</button></td></tr>` : "") ||
+      `<tr><td colspan="${cols.length}" class="empty">Nothing matches these filters.</td></tr>`;
+    $(".n", el).textContent = `${num(shown.length)} of ${num(rows.length)}`;
+  };
+  el.oninput = e => { if (e.target.type === "search") { st.q = e.target.value; st.n = 150; draw(); } };
+  el.onchange = e => { if (e.target.dataset.f != null) { st.f[filters[e.target.dataset.f].k] = e.target.value; st.n = 150; draw(); } };
+  el.onclick = e => {
+    const th = e.target.closest("th[data-k]");
+    if (th) { const c = cols.find(c => c.k === th.dataset.k); if (st.sort === c.k) st.dir = -(st.dir ?? (c.r ? -1 : 1)); else { st.sort = c.k; st.dir = null; } return draw(); }
+    if (e.target.dataset.more != null) { st.n += 300; return draw(); }
+    if (e.target.closest("a,button,input")) return;
+    const tr = e.target.closest("tr[data-i]");
+    if (tr) open(shown[tr.dataset.i], tr);
+  };
+  draw();
+  return {draw, state: st};
+}
+
+function drawer(html) { $("#dbody").onclick = null; $("#dbody").innerHTML = html; $("#drawer").hidden = false; $("#drawer").scrollTop = 0; }
+function closeDrawer() { $("#drawer").hidden = true; }
+
+function ask(title, body, okText, onOk) {
+  const d = document.createElement("dialog");
+  d.innerHTML = `<h2>${esc(title)}</h2>${body}<div class="row" style="justify-content:flex-end;margin-top:14px"><button data-x>Cancel</button><button class="pri" data-ok>${esc(okText)}</button></div>`;
+  document.body.append(d);
+  d.addEventListener("close", () => d.remove());
+  $("[data-x]", d).onclick = () => d.close();
+  $("[data-ok]", d).onclick = guard(async () => { await onOk(d); d.close(); });
+  d.showModal();
+  $("input,textarea", d)?.focus();
+}
+const askName = (title, value, fn) => ask(title, `<input type="text" style="width:100%" maxlength="80" value="${esc(value)}" aria-label="Name">`, "Save", d => fn($("input", d).value));
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  toast(msg);
+}
+
+/* Saved lists (designs, builds, ...): a card with save / load / delete. */
+async function savedList(el, kind, {title, load, current, describe, empty}) {
+  const rows = await call("list_saved", {kind});
+  el.innerHTML = `<div class="card"><h2>${esc(title)}</h2><div class="row" style="margin-bottom:8px"><button data-save class="pri">Save current</button></div>
+    <div class="list">${rows.map((r, i) => `<div class="act" data-l="${i}"><b>${esc(r.name)}</b><span><small>${esc(describe ? describe(r) : "")}</small> <button class="ghost" data-del="${i}" title="Delete ${esc(r.name)}">Delete</button></span></div>`).join("") || `<p class="mute">${esc(empty)}</p>`}</div></div>`;
+  const again = () => savedList(el, kind, {title, load, current, describe, empty});
+  el.onclick = guard(async e => {
+    if (e.target.dataset.save != null) {
+      const c = current();
+      return askName("Save as", c.name || "", async name => { const same = rows.find(r => r.name === name.trim()); await call("save_entry", {kind, entry: {...c, name, id: same?.id}}); toast("Saved"); again(); });
+    }
+    if (e.target.dataset.del != null) {
+      const r = rows[e.target.dataset.del];
+      return ask(`Delete “${r.name}”?`, `<p class="mute">This cannot be undone.</p>`, "Delete", async () => { await call("delete_entry", {kind, id: r.id}); again(); });
+    }
+    const l = e.target.closest("[data-l]");
+    if (l) { load(rows[l.dataset.l]); toast(`Loaded ${rows[l.dataset.l].name}`); }
+  });
+}

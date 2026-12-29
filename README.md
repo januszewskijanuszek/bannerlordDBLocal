@@ -1,0 +1,11 @@
+# Calradia Companion
+
+Desktop companion for Mount & Blade II: Bannerlord. Start it with `Calradia Companion.bat` or `python app.py`.
+
+- Game data is read from the installed game each start, so it always matches your version.
+- Saves are opened read-only. Only saves from the installed version line (e.g. 1.5.x) are listed.
+- Your designs, builds, loadouts, armies and policy sets are stored in `userdata/`.
+- Needs `pip install -r requirements.txt`, Windows, and WebView2 (part of Windows 11).
+
+`bdb/engine.py` calls the game's own libraries, `bdb/save.py` decodes saves, `bdb/world.py` interprets them,
+`mod/` is the optional in-game live link, `ui/` is the interface.

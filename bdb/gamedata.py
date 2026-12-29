@@ -7,7 +7,7 @@ _TAG = re.compile(r"\{=[^}]*\}")
 _GROUPS = {"Infantry": "Infantry", "Ranged": "Ranged", "Cavalry": "Cavalry", "HorseArcher": "Horse Archer"}
 # DefaultPartyWageModel.GetCharacterWage: by tier, mercenaries cost half as much again
 WAGES = (1, 2, 3, 5, 8, 12, 17, 23)
-SKIP_TROOPS = re.compile(r"tutorial|template|dummy|test_|_child|_infant|_teen", re.I)
+SKIP_TROOPS = re.compile(r"tutorial|template|dummy|^test_|_(child|infant|teenager)(_|$)", re.I)
 
 
 def clean(s):

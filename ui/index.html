@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>Calradia Companion</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="nav"><div class="brand">Calradia<span>Companion</span></div><nav id="menu"></nav><div id="ver"></div></aside>
+<header id="top">
+  <label class="savepick"><span>Save</span><select id="save" aria-label="Save file"><option value="">Loading…</option></select></label>
+  <button id="reload" title="Read this save again">Refresh</button>
+  <button id="track" aria-pressed="false" title="Follow the game: new saves load by themselves"><i class="dot"></i><b>Track game</b></button>
+  <span id="status" role="status"></span>
+  <input id="find" type="search" placeholder="Search everything (Ctrl+K)" aria-label="Search everything">
+  <div id="found" hidden></div>
+</header>
+<main id="view" tabindex="-1"><div class="empty">Reading your game files…</div></main>
+<aside id="drawer" hidden aria-label="Details"><button id="dclose" title="Close (Esc)">Close</button><div id="dbody"></div></aside>
+<div id="toast" role="alert" hidden></div>
+<script src="core.js"></script>
+<script src="details.js"></script>
+<script src="smith.js"></script>
+<script src="player.js"></script>
+<script src="army.js"></script>
+<script src="campaign.js"></script>
+<script src="world.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
