@@ -10,6 +10,7 @@ TICKS_PER_DAY = 864_000_000
 DAYS_PER_YEAR = 84
 FOREVER = 9_000_000_000_000_000_000
 SEASONS = ("Spring", "Summer", "Autumn", "Winter")
+FULL = 1528   # a banner is laid out on a square field this wide
 EQUIP = ("Weapon 1", "Weapon 2", "Weapon 3", "Weapon 4", "Banner", "Head", "Body", "Leg", "Gloves", "Cape", "Horse", "Harness")
 SLOTS = ("Blade", "Guard", "Handle", "Pommel")
 NOTABLES = {"Merchant", "Artisan", "GangLeader", "RuralNotable", "Headman", "Preacher"}
@@ -182,10 +183,9 @@ class World:
         self.comp_to_sett = comp_to_sett
         kings = {self._oid(k) for k in s.items(self.mgr.get("_kingdoms"))}
         for k in (s.obj(i) for i in kings):
-            st = next((x for x in self.static["kingdoms"] if x["id"] == k["StringId"]), None)
             self.kingdoms[k.id] = {
                 "id": k.id, "sid": k["StringId"], "name": s.text(k.get("Name")), "eliminated": bool(k.get("_isEliminated")),
-                "culture": self._sid(k.get("Culture")), "color": st["color"] if st else "#%06X" % ((k.get("Color2") or 0x888888) & 0xFFFFFF),
+                "culture": self._sid(k.get("Culture")), "color": "#%06X" % ((k.get("PrimaryBannerColor") or k.get("Color") or 0x888888) & 0xFFFFFF),
                 "ruling_clan": self._oid(k.get("_rulingClan")), "policies": [self._sid(p) for p in s.items(k.get("_activePolicies"))],
                 "armies": len(s.items(k.get("_armies"))), "treasury": k.get("_kingdomBudgetWallet") or 0, "wars": [],
                 "text": s.text(k.get("EncyclopediaText"))}
@@ -501,6 +501,18 @@ class World:
         return {"summary": self.summary(), "heroes": list(self.heroes.values()), "clans": list(self.clans.values()),
                 "kingdoms": list(self.kingdoms.values()), "settlements": list(self.settlements.values()),
                 "parties": [p for p in self.parties.values() if p["troops"]], "log": self.log(), "issues": self.issues()}
+
+    def banners(self):
+        """{clan: its banner's layers}, the background first."""
+        s, out = self.s, {}
+        for c in s.all(C + "Clan"):
+            b = s.obj(c.get("_banner"))
+            rows = [s.obj(x) for x in s.items(b.get("_bannerDataList"))] if b and b.get("_bannerDataList") else []
+            if rows and c.get("StringId"):
+                out[c["StringId"]] = [{"mesh": r.get("_meshId") or 0, "color": r.get("_colorId") or 0, "color2": r.get("_colorId2") or 0,
+                                       "size": tuple(r.get("_size") or (FULL, FULL)), "pos": tuple(r.get("_position") or (FULL / 2, FULL / 2)),
+                                       "stroke": bool(r.get("_drawStroke")), "mirror": bool(r.get("_mirror")), "turn": round(r.get("_rotationValue") or 0, 4)} for r in rows]
+        return out
 
     def hero(self, i):
         h = self._hero_obj.get(i)
