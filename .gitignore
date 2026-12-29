@@ -1,3 +1,37 @@
+# The app's own data: settings, saved designs, and maps and flags drawn from the game's files
 userdata/
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+*.spec
+
+# The compiled live module (built from mod/CalradiaLive.cs)
+mod/bin/
+mod/obj/
+*.dll
+*.pdb
+
+# Personal game files
+*.sav
+live.json
+
+# Secrets, logs and temporary files
+.env
+.env.*
+*.log
+*.tmp
+*.bak
+
+# Editors and Windows
+.vscode/
+.idea/
+.claude/settings.local.json
+Thumbs.db
+Desktop.ini
