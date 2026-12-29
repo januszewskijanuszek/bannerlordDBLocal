@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 
 from . import livelink, paths
+from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
 from .mapart import MapArt
@@ -69,6 +70,21 @@ class Backend:
         self.ready.wait()
         with self._map_lock:
             return MapArt(self.game, paths.USERDATA / "map").get()
+
+    def banners(self):
+        """The flag of every clan in the open save: {clan: picture}."""
+        self.ready.wait()
+        w = self.world
+        if not w:
+            return {}
+        with self._map_lock:
+            return Banners(self.game, paths.USERDATA / "banners").urls(w.banners())
+
+    def map_settings(self, value):
+        """Remember what the map shows."""
+        if not isinstance(value, dict) or len(str(value)) > 2000:
+            raise ValueError("Not map settings")
+        self.store.settings({"map": value})
 
     def saves(self):
         """Saves of the installed game's version line (e.g. every v1.5.x)."""
@@ -219,4 +235,4 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art")
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings")

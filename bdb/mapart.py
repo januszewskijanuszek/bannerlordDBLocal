@@ -1,18 +1,21 @@
 """Draws the campaign map from the installed game's own terrain: heights, biomes and trees.
 
 terrain.bin holds a 16 x 16 grid of 16-bit height tiles, navmesh.bin the terrain type of every walkable
-polygon and flora.bin each tree. Everything is read-only; the finished pictures are cached in userdata.
+polygon, flora.bin each tree and scene.xscene the lakes and bridges. Everything is read-only; the finished pictures are cached in userdata.
 """
 import base64
 import io
 import json
-import re
+import math
 import struct
+from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
-VERSION = 2
-IDS = 1060
+VERSION = 3
+IDS = 1696
+LAND = 2048
+SEA = 1.72          # the height the map's ships float at
 BLOCKED = 99
 SIZE = 3072
 TILES, TILE = 16, 256
@@ -60,6 +63,11 @@ def lz4_block(s, size):
             o += (bytes(o[at:]) * (n // back + 1))[:n]
 
 
+def _inside(x, y, quad):
+    side = [(b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) for a, b in zip(quad, quad[1:] + quad[:1])]
+    return all(v >= 0 for v in side) or all(v <= 0 for v in side)
+
+
 class MapArt:
     def __init__(self, game, cache):
         self.dir = game / "Modules/SandBox/SceneObj/Main_map"
@@ -84,23 +92,59 @@ class MapArt:
             biome.save(self.cache / names["biome"], quality=88)
             land.save(self.cache / names["land"])
             ids.save(self.cache / names["ids"])
-            info = {"key": key, "world": self.world, "used": sorted(used)}
+            info = {"key": key, "world": self.world, "used": sorted(used), "bridges": self.bridges}
             meta.write_text(json.dumps(info), "utf-8")
-        out = {"world": info["world"], "legend": [[*BIOME[k], k] for k in BIOME if k in info["used"] or k in (RIVER, WATER)]}
+        out = {"world": info["world"], "bridges": info["bridges"], "legend": [[*BIOME[k], k] for k in BIOME if k in info["used"] or k in (RIVER, WATER)]}
         for k, n in names.items():
             out[k] = "data:image/%s;base64,%s" % ("png" if n.endswith("png") else "jpeg", base64.b64encode((self.cache / n).read_bytes()).decode())
         return out
 
     # --- reading the game's files ------------------------------------------
     def _scene(self):
-        with open(self.dir / "scene.xscene", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if "<terrain " in line:
-                    a = dict(re.findall(r'(\w+)="([^"]*)"', line))
-                    self.world = float(a["node_dimension_x"]) * float(a["node_size"])
-                    self.low, self.high = float(a["min_height"]), float(a["max_height"])
-                    return
-        raise ValueError("The map scene has no terrain")
+        root = ET.parse(self.dir / "scene.xscene").getroot()
+        a = root.find(".//terrain[@node_size]")
+        if a is None:
+            raise ValueError("The map scene has no terrain")
+        self.world = float(a.get("node_dimension_x")) * float(a.get("node_size"))
+        self.low, self.high = float(a.get("min_height")), float(a.get("max_height"))
+        self.lakes, spans = [], []
+        nums = lambda t, k, d: [float(v) for v in t.get(k, d).split(",")]
+        for e in root.find("entities").findall("game_entity"):
+            t, name, kind = e.find("transform"), e.get("name") or "", e.get("prefab") or e.get("old_prefab_name") or ""
+            if t is None or not (kind == "water_plane" or "bridge" in kind or name in ("wooden_brige", "stone_bridge")):
+                continue
+            (x, y, z), turn, s = nums(t, "position", "0,0,0"), nums(t, "rotation_euler", "0,0,0")[2], nums(t, "scale", "1,1,1")
+            if kind == "water_plane":
+                self.lakes.append((x, y, z, turn, s[0], s[1]))
+                continue
+            parts = []
+            for c in e.iterfind("children/game_entity"):
+                q = c.find("transform")
+                if q is not None and "bridge" in (c.get("name") or "") + (c.get("prefab") or ""):
+                    u = nums(q, "position", "0,0,0")
+                    parts.append((u[0] * s[0], u[1] * s[1], nums(q, "rotation_euler", "0,0,0")[2]))
+            wood = name == "wooden_brige"
+            if parts:
+                u, v = (sum(p[i] for p in parts) / len(parts) for i in (0, 1))
+                x, y = x + u * math.cos(turn) - v * math.sin(turn), y + u * math.sin(turn) + v * math.cos(turn)
+                reach = max(math.hypot(p[0] - q[0], p[1] - q[1]) for p in parts for q in parts) + (1.3 if wood else 0.42 * s[1])
+                turn += parts[0][2] if wood else 0
+            else:
+                reach = 5 * s[0] if kind == "map_bridge_a" else 0.42 * s[1]
+            # these models run along their own y axis, all but map_bridge_a, which runs along x
+            turn += 0 if kind == "map_bridge_a" else math.pi / 2
+            spans.append([x, y, turn % math.pi, reach, "wood" if wood else "stone"])
+        # one long bridge is laid out as loose pieces: join those that continue each other
+        self.bridges = []
+        for b in spans:
+            near = [g for g in self.bridges if any(math.hypot(b[0] - o[0], b[1] - o[1]) < 2.5 for o in g)]
+            self.bridges = [g for g in self.bridges if g not in near] + [[b, *(o for g in near for o in g)]]
+        joined = []
+        for g in self.bridges:
+            ends = [(b[0] + k * b[3] / 2 * math.cos(b[2]), b[1] + k * b[3] / 2 * math.sin(b[2])) for b in g for k in (-1, 1)]
+            p, q = max(((p, q) for p in ends for q in ends), key=lambda e: math.dist(*e))
+            joined.append({"x": round((p[0] + q[0]) / 2, 2), "y": round((p[1] + q[1]) / 2, 2), "turn": round(g[0][2], 3), "len": round(math.dist(p, q), 1), "kind": g[0][4]})
+        self.bridges = joined
 
     def _heights(self):
         b = (self.dir / "terrain.bin").read_bytes()
@@ -180,14 +224,21 @@ class MapArt:
         self._scene()
         h, polys, l = self._heights(), self._polygons(), self._l
         used = {t for t, _ in polys}
-        # water: the sea by height, rivers and lakes by the mesh
-        wet = Image.new("L", (SIZE, SIZE))
-        d = ImageDraw.Draw(wet)
+        # water: the sea and lakes by how high their surface stands, rivers by the mesh
+        wet, k = Image.new("L", (SIZE, SIZE)), SIZE / self.world
+        d, held = ImageDraw.Draw(wet), []
+        for x, y, z, turn, a, b in self.lakes:
+            c, s = math.cos(turn), math.sin(turn)
+            held.append([((x + u * a / 2 * c - v * b / 2 * s) * k, SIZE - (y + u * a / 2 * s + v * b / 2 * c) * k) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
         for t, pts in polys:
-            if t in (RIVER, LAKE, FORD, 22):
+            if t in (RIVER, FORD, 22) or (t == LAKE and not any(_inside(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), q) for q in held)):
                 d.polygon(pts, fill=255)
         wet = wet.filter(ImageFilter.GaussianBlur(2))
-        sea = l(lambda a: (1.22 - a["h"]) * 2500, h=h)
+        for q, (_, _, z, *_) in zip(held, self.lakes):
+            box = Image.new("L", (SIZE, SIZE))
+            ImageDraw.Draw(box).polygon(q, fill=255)
+            wet = ImageChops.lighter(wet, ImageChops.multiply(box, l(lambda a: (z - a["h"]) * 1500 + 128, h=h)))
+        sea = l(lambda a: (SEA - a["h"]) * 1500 + 128, h=h)
         dry = Image.new("L", (SIZE, SIZE))
         d = ImageDraw.Draw(dry)
         for t, pts in polys:
@@ -229,11 +280,13 @@ class MapArt:
         used.add(SNOW)
         biome = self._relief(biome, shade, 0.55)
         biome = self._water(biome, water, rgb[RIVER], rgb[WATER])
-        land = water.resize((424, 424), Image.Resampling.BILINEAR).point(lambda v: 255 if v < 128 else 0)
-        return look, biome, land, self._ids(polys, water, north), used
+        # where realm colours go: all land, and a hint of them on rivers so borders do not break off there
+        land = Image.composite(Image.new("L", (LAND, LAND), 110), ImageChops.invert(sea.resize((LAND, LAND), Image.Resampling.BOX)), wet.resize((LAND, LAND), Image.Resampling.BOX))
+        land = ImageChops.darker(land, ImageChops.invert(sea.resize((LAND, LAND), Image.Resampling.BOX)))
+        return look, biome, land, self._ids(polys, water, wet, north), used
 
     @staticmethod
-    def _ids(polys, water, north):
+    def _ids(polys, water, wet, north):
         """The terrain type of every spot, for the page to look up under the mouse."""
         ids = Image.new("L", (IDS, IDS), BLOCKED)
         d, k = ImageDraw.Draw(ids), IDS / SIZE
@@ -243,7 +296,13 @@ class MapArt:
         small = (IDS, IDS)
         cold = ImageChops.multiply(free, north.resize(small).point(lambda v: 255 if v > 172 else 0))
         ids.paste(SNOW, mask=cold)
-        ids.paste(WATER, mask=ImageChops.multiply(free, water.resize(small).point(lambda v: 255 if v > 127 else 0)))
+        # the mesh is rough along the shore: what the picture shows as water or land has the last word
+        blue = water.resize(small, Image.Resampling.BOX).point(lambda v: 255 if v > 127 else 0)
+        wets = ids.point(lambda v: 255 if v in WET else 0)
+        ids.paste(BLOCKED, mask=ImageChops.multiply(wets, ImageChops.invert(blue)))
+        ids.paste(WATER, mask=ImageChops.multiply(ImageChops.invert(wets), blue))
+        lake = wet.resize(small, Image.Resampling.BOX).point(lambda v: 255 if v > 127 else 0)
+        ids.paste(LAKE, mask=ImageChops.multiply(lake, ids.point(lambda v: 255 if v == WATER else 0)))
         return ids
 
     @staticmethod
