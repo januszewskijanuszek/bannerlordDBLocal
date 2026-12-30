@@ -1,11 +1,10 @@
 "use strict";
-const MENU = [["My campaign", [["home", "Overview"], ["people", "Characters"], ["realms", "Realms"], ["chronicle", "Chronicle"]]], ["Player", [["smith", "Smithing"], ["character", "Character builder"], ["equipment", "Equipment"]]], ["Army", [["troops", "Troops"], ["heroes", "Heroes"]]], ["Campaign", [["economy", "Economy"], ["politics", "Politics"], ["quests", "Quests"]]], ["World", [["map", "Map"], ["encyclopedia", "Encyclopedia"], ["community", "Community"]]]];
 let track = false;
 function route() {
   if (!S.st) return;
   const r = location.hash.slice(2) || "home", v = VIEWS[r] || VIEWS.home, old = $("#view"), el = old.cloneNode(false);  // a fresh node drops the last view's handlers
   old.replaceWith(el);
-  $("#menu").innerHTML = MENU.map(([t, l]) => `<h4>${t}</h4>${l.map(([k, n]) => `<a href="#/${k}" class="${r.split("/")[0] === k ? "on" : ""}">${n}</a>`).join("")}`).join("");
+  drawMenu();
   Promise.resolve().then(() => v(el)).catch(e => { console.error(e); el.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
 }
 function setWorld(w) {
