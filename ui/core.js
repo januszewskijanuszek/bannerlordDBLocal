@@ -81,6 +81,22 @@ function drawerBack() {
   D.html = p.html; b.replaceChildren(...p.nodes); b.onclick = p.onclick; $("#drawer").scrollTop = p.y; $("#dback").disabled = !D.past.length;
 }
 function closeDrawer() { $("#drawer").hidden = true; D.past = []; D.html = null; $("#dback").disabled = true; }
+/* The side window's width: drag its left edge, or use the arrow keys on it. */
+const DW = {want: 400, now: 400};
+function drawerWidth(px, keep) {
+  if (px) DW.want = Math.round(Math.max(320, Math.min(1000, px)));
+  DW.now = Math.max(320, Math.min(DW.want, innerWidth - 420));                 // always leaves room for the page itself
+  document.documentElement.style.setProperty("--dw", DW.now + "px");
+  if (keep) { clearTimeout(DW.t); DW.t = setTimeout(() => call("drawer_settings", {width: DW.want}).catch(e => toast(e.message)), 300); }
+}
+addEventListener("resize", () => drawerWidth());
+$("#dsize").onpointerdown = e => { e.preventDefault(); const d = e.currentTarget, off = innerWidth - e.clientX - DW.now; const stop = new AbortController(), on = {signal: stop.signal};
+  d.classList.add("on"); document.body.classList.add("sizing");
+  const end = () => { stop.abort(); d.classList.remove("on"); document.body.classList.remove("sizing"); if (DW.now !== from) drawerWidth(DW.now, true); }, from = DW.now;
+  addEventListener("pointermove", m => m.buttons ? drawerWidth(innerWidth - m.clientX - off) : end(), on);
+  addEventListener("pointerup", end, on); addEventListener("pointercancel", end, on); };
+$("#dsize").ondblclick = () => drawerWidth(400, true);
+$("#dsize").onkeydown = e => { const s = {ArrowLeft: 20, ArrowRight: -20}[e.key]; if (s && !e.altKey) { e.preventDefault(); drawerWidth(DW.now + s, true); } };
 /* A new save numbers everything afresh: point the links of open and past pages at the same people and places. */
 function relinkDrawer(old) {
   const kinds = {hero: "heroes", clan: "clans", kingdom: "kingdoms", settlement: "settlements", party: "parties"}, now = {};
@@ -89,6 +105,10 @@ function relinkDrawer(old) {
     const id = a.dataset.id, was = old[k].get(id.startsWith("live:") ? id : +id);
     const is = was && (now[k] ||= new Map(S.w[k].map(x => [x.sid, x]))).get(was.sid);
     if (is) a.dataset.id = is.id; else a.removeAttribute("data-open");
+  }
+  for (const root of [$("#dbody"), ...D.past.flatMap(p => p.nodes)]) for (const s of root.querySelectorAll ? [...(root.matches('[data-pic^="hero:"]') ? [root] : []), ...$$('[data-pic^="hero:"]', root)] : []) {
+    const was = old.heroes.get(+s.dataset.pic.slice(5)), is = was && S.w.heroes.find(h => h.sid === was.sid);
+    s.dataset.pic = is ? picKey("hero", is.id) : "";
   }
 }
 
