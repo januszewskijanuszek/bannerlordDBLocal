@@ -334,8 +334,35 @@ class Engine:
                         "materials": {str(m.Item1): m.Item2 for m in p.MaterialsUsed}})
         return out
 
+    def look(self, i):
+        """Which of the game's models make up an item: [model, height, scale along, scale across]."""
+        a, h, r = i.ArmorComponent, i.HorseComponent, {"kind": str(i.ItemType), "meshes": []}
+        if i.WeaponDesign is not None:
+            at = list(i.WeaponDesign.PiecePivotDistances)
+            for n, e in enumerate(i.WeaponDesign.UsedPieces):
+                p = e.CraftingPiece if e is not None else None
+                if p is None or not e.IsValid or not p.MeshName or at[n] != at[n]:
+                    continue
+                k = e.ScalePercentage / 100
+                r["meshes"].append([p.MeshName, round(at[n], 4), k, k if p.FullScale else 1])
+        elif i.MultiMeshName:
+            quiver = i.HolsterWithWeaponMeshName if r["kind"] in ("Arrows", "Bolts") else None
+            r["meshes"].append([quiver if quiver and quiver != "quiver" else i.MultiMeshName, 0, 1, 1])
+        if a is not None and a.MultiMeshHasGenderVariations:
+            r["gendered"] = True
+        if h is not None and h.AdditionalMeshesNameList is not None:
+            r["meshes"] += [[m.Key, 0, 1, 1] for m in h.AdditionalMeshesNameList]
+            if h.HorseMaterialNames is not None and h.HorseMaterialNames.Count:
+                r["coat"] = h.HorseMaterialNames[0].Name
+        return r
+
+    def crafted_look(self, template, design):
+        with self.lock:
+            i = self._item(template, self.validate(template, design))
+            return self.look(i) if i is not None else None
+
     def _cat_items(self):
-        out = []
+        out, self.looks = [], {}
         for i in self._list(self.C.ItemObject):
             if i.Name is None:
                 continue
@@ -345,6 +372,7 @@ class Engine:
                  "civilian": bool(i.IsCivilian), "food": bool(i.IsFood)}
             if i.ItemCategory:
                 r["category"] = i.ItemCategory.StringId
+            self.looks[r["id"]] = self.look(i)
             a, h = i.ArmorComponent, i.HorseComponent
             if a:
                 r.update(head=a.HeadArmor, body=a.BodyArmor, leg=a.LegArmor, arm=a.ArmArmor, material=str(a.MaterialType),

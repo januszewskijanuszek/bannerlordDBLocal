@@ -627,6 +627,20 @@ class World:
                                        "stroke": bool(r.get("_drawStroke")), "mirror": bool(r.get("_mirror")), "turn": round(r.get("_rotationValue") or 0, 4)} for r in rows]
         return out
 
+    def face(self, i):
+        """What a character looks like: face code, build, age, clothes and the colours those are dyed in."""
+        h, me = self._hero_obj.get(i), self.heroes.get(i)
+        code = h and h.get("StaticBodyProperties")
+        if not code:
+            return None
+        gear = self.hero(i)["gear"]
+        wear = [next((g["id"] for k in ("civilian", "battle") for g in gear[k] if g["slot"] == slot), None) for slot in ("Body", "Cape")]
+        side = self.s.obj(self._hero_obj[i].get("_clan")) or self.s.obj(h.get("_companionOf"))
+        side = side and (self.s.obj(side.get("_kingdom")) or side)
+        return {"code": [code.get("KeyPart%d" % n) or 0 for n in range(1, 9)], "weight": round(h.get("Weight") or 0, 2), "build": round(h.get("Build") or 0, 2),
+                "age": me["age"], "female": me["female"], "wear": [x for x in wear if x],
+                "dyes": ["#%06x" % ((side.get(k) or 0xCCC3AB) & 0xFFFFFF) for k in ("Color", "Color2")] if side else None}
+
     def hero(self, i):
         h = self._hero_obj.get(i)
         if h is None:

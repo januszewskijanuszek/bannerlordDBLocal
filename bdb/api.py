@@ -12,6 +12,7 @@ from .engine import Engine
 from .gamedata import GameData
 from .mapart import MapArt
 from .optimizer import optimize
+from .pictures import UNDYED, Pictures
 from .save import SaveError, read_metadata
 from .store import Store
 from .world import World
@@ -49,6 +50,7 @@ class Backend:
             for i in self.static["items"]:
                 i["sell"] = ratios.get(i["id"], 0.943)
             self.schema = self.engine.schema()
+            self._pictures = Pictures(self.game, paths.USERDATA / "pictures")
         except Exception as e:
             self.error = "%s" % e
         self.ready.set()
@@ -79,6 +81,49 @@ class Backend:
             return {}
         with self._map_lock:
             return Banners(self.game, paths.USERDATA / "banners").urls(w.banners())
+
+    def _look(self, key):
+        """What has to be drawn for a picture: "item:<id>" or "hero:<id>"; None when there is nothing to draw."""
+        kind, _, id = str(key).partition(":")
+        w = self.world
+        if kind == "item":
+            look = self.engine.looks.get(id)
+            craft = w.crafted.get(id) if w and not look else None
+            if craft:
+                try:
+                    look = self.engine.crafted_look(craft["template"], craft["design"])
+                except (ValueError, KeyError):
+                    look = None
+            return look if look and look["meshes"] else None
+        face = w.face(int(id)) if w and kind == "hero" else None
+        if not face:
+            return None
+        wear = [self.engine.looks[x] for x in face["wear"] if x in self.engine.looks]
+        if len(wear) < 1 or wear[0]["kind"] != "BodyArmor":  # nothing in the save for them, as for children
+            wear.insert(0, self.engine.looks.get("plain_dress" if face["female"] else "cloth_tunic") or {"meshes": []})
+        return {"person": {**face, "wear": wear, "dyes": face["dyes"] or list(UNDYED)}}
+
+    def pictures(self, keys):
+        """{key: finished picture}; null when it still has to be drawn, empty when it cannot be."""
+        self.ready.wait()
+        out = {}
+        for k in list(keys)[:200]:
+            look = self._look(k)
+            out[k] = self._pictures.get(look) if look else ""
+        return out
+
+    def picture_model(self, key):
+        """The game's model behind a picture, for the page to draw."""
+        look = self._look(key)
+        return self._pictures.model(look) if look else None
+
+    def picture_save(self, file, picture):
+        """Keep a drawn picture, so it is drawn only once."""
+        self._pictures.keep(file, picture)
+
+    def drawer_settings(self, width):
+        """Remember how wide the side window is."""
+        self.store.settings({"drawer": max(320, min(1000, int(width)))})
 
     def map_settings(self, value):
         """Remember what the map shows."""
@@ -243,4 +288,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings", "menu_settings")
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings", "menu_settings",
+       "pictures", "picture_model", "picture_save", "drawer_settings")
