@@ -152,7 +152,7 @@ function realmMask(art, forts) {
 function flags() {
   if (!S.w || M.flagsOf === S.w) return;
   const w = M.flagsOf = S.w;
-  call("banners").then(all => { if (S.w !== w) return; M.flags = new Map(Object.entries(all).map(([sid, src]) => { const i = new Image(); i.onload = () => M.redraw?.(); i.src = src; return [sid, i]; })); })
+  call("banners").then(all => { if (S.w !== w) return; M.flags = new Map(Object.entries(all).map(([sid, src]) => { const i = new Image(); i.onload = () => M.redraw?.(); i.src = src; return [sid, i]; })); fillFlags(); })
     .catch(e => toast(`The clan flags could not be drawn: ${e.message}`));
 }
 /* What the map shows, kept between sessions. */

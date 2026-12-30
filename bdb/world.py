@@ -14,6 +14,7 @@ FULL = 1528   # a banner is laid out on a square field this wide
 EQUIP = ("Weapon 1", "Weapon 2", "Weapon 3", "Weapon 4", "Banner", "Head", "Body", "Leg", "Gloves", "Cape", "Horse", "Harness")
 SLOTS = ("Blade", "Guard", "Handle", "Pommel")
 NOTABLES = {"Merchant", "Artisan", "GangLeader", "RuralNotable", "Headman", "Preacher"}
+TRAITS = ("Mercy", "Valor", "Honor", "Generosity", "Calculating", "Egalitarian", "Oligarchic", "Authoritarian")
 LOGS = {
     "CharacterMarriedLogEntry": "marriage", "CharacterBornLogEntry": "birth", "CharacterKilledLogEntry": "death",
     "DeclareWarLogEntry": "war", "MakePeaceLogEntry": "peace", "ClanChangeKingdomLogEntry": "clan",
@@ -21,7 +22,7 @@ LOGS = {
     "SettlementClaimedLogEntry": "fief", "ChangeSettlementOwnerLogEntry": "fief", "KingdomDestroyedLogEntry": "war",
     "TournamentWonLogEntry": "tournament", "TakePrisonerLogEntry": "prisoner", "EndCaptivityLogEntry": "prisoner",
     "StartAllianceLogEntry": "peace", "EndAllianceLogEntry": "war", "TradeAgreementLogEntry": "peace",
-    "ArmyCreationLogEntry": "army", "CharacterBecameFugitiveLogEntry": "prisoner",
+    "KingdomDecisionConcludedLogEntry": "vote", "ArmyCreationLogEntry": "army", "CharacterBecameFugitiveLogEntry": "prisoner",
 }
 
 
@@ -500,7 +501,119 @@ class World:
     def tables(self):
         return {"summary": self.summary(), "heroes": list(self.heroes.values()), "clans": list(self.clans.values()),
                 "kingdoms": list(self.kingdoms.values()), "settlements": list(self.settlements.values()),
-                "parties": [p for p in self.parties.values() if p["troops"]], "log": self.log(), "issues": self.issues()}
+                "parties": [p for p in self.parties.values() if p["troops"]], "log": self.log(), "issues": self.issues(),
+                "politics": self.politics()}
+
+    # --- politics --------------------------------------------------------------
+    def politics(self):
+        """What the realms are up to: dealings between them, votes to come, plots, and how clans get along.
+        War exhaustion, non-aggression pacts, expansionism and plots come from the Diplomacy mod and are left out without it."""
+        s, ks = self.s, {i: k for i, k in self.kingdoms.items() if not k["eliminated"]}
+        left = lambda t: round((t - self.now) / TICKS_PER_DAY) if t and t < FOREVER else None
+        ticks = lambda v: v.get("_numTicks") if isinstance(v, dict) else None
+        rows = lambda v: s.items(v) if isinstance(v, tuple) and v[0] == "c" else ()
+        record = lambda v: (s.obj(v) if isinstance(v, tuple) else v if isinstance(v, dict) else None) or {}
+        mod = lambda name, field: record(self._behavior("Diplomacy.CampaignBehaviors." + name).get(field))
+        realms, number = {}, {}
+        for i in ks:
+            o = s.obj(i)
+            number[str(o.get("Id"))] = i
+            realms[i] = {"formal": s.text(o.get("FormalName")) or ks[i]["name"], "title": s.text(o.get("EncyclopediaRulerTitle")) or "Ruler"}
+
+        pairs = {}
+        for l in s.all(C + "StanceLink"):
+            a, b = self._oid(l.get("Faction1")), self._oid(l.get("Faction2"))
+            if a not in ks or b not in ks or a == b:
+                continue
+            war, peace, tribute = l.get("_stanceType") == "War", ticks(l.get("_peaceDeclarationDate")), l.get("_dailyTributeFrom1To2") or 0
+            # it runs until so many days' worth is paid, however long that takes
+            days = max(0, int(((l.get("_dailyTributeInstallments") or 0) * tribute - (l.get("_totalTributePaidFrom1To2") or 0)) / tribute)) if tribute else 0
+            two = lambda f: [l.get(f + "1") or 0, l.get(f + "2") or 0]
+            began = ticks(l.get("_warStartDate"))
+            pairs[a, b] = {"a": a, "b": b, "war": war, "days": max(0, -left(began)) if war and left(began) is not None else None,
+                           "peace": -left(peace) if not war and peace and left(peace) is not None else None,
+                           "lost": two("_troopCasualties"), "sieges": two("_successfulSieges"), "raids": two("_successfulRaids"), "ships": two("ShipCasualties"),
+                           "tribute": tribute if days > 0 and not war else 0, "tribute_days": days, "exhaustion": None}
+        for k, v in rows(mod("WarExhaustionBehavior", "_warExhaustionManager").get("2:1")):
+            a, b = (number.get(x) for x in (str(k).split("+") + [None])[:2])
+            v = record(v)
+            for x, y, c, d in ((a, b, "1:1", "1:2"), (b, a, "1:2", "1:1")):
+                if (x, y) in pairs and pairs[x, y]["war"]:
+                    pairs[x, y]["exhaustion"] = [round(v.get(c) or 0, 1), round(v.get(d) or 0, 1)]
+
+        treaties = []
+        def treaty(kind, a, b, end, gold=None, against=None):
+            if a in ks and b in ks and a != b and (left(end) is None or end > self.now):
+                treaties.append({"kind": kind, "a": a, "b": b, "days": left(end), "gold": gold, "against": against})
+        for behavior, field, kind in (("TradeAgreementsCampaignBehavior", "_tradeAgreements", "trade"), ("AllianceCampaignBehavior", "_alliances", "alliance"),
+                                      ("AllianceCampaignBehavior", "_callToWarAgreements", "call")):
+            for e in rows(self._behavior(behavior).get(field)):
+                o = record(e[1] if isinstance(e, tuple) and len(e) == 2 and not isinstance(e[0], str) else e)
+                who = [v[1] for v in o.values() if isinstance(v, tuple) and v[0] == "o" and v[1] in ks]
+                if len(who) >= 2:
+                    end = next((ticks(v) for k, v in o.items() if "end" in k.lower() and ticks(v)), None)
+                    treaty(kind, who[0], who[1], end, [o.get("Kingdom1GoldGainedTotal") or 0, o.get("Kingdom2GoldGainedTotal") or 0] if kind == "trade" else None,
+                           who[2] if len(who) > 2 else None)
+        for k, v in rows(mod("DiplomaticAgreementBehavior", "_diplomaticAgreementManager").get("2:1")):
+            for x in rows(v) or (v,):
+                o = record(x)
+                pair = record(o.get("2:3")) or record(k)
+                treaty("pact", self._oid(pair.get("1:1")), self._oid(pair.get("1:2")), ticks(o.get("2:2")))
+
+        # Only the player's realm votes over time (two days), the others decide at once. Decided proposals stay on the list for a while.
+        votes, mine = [], self.heroes[self.main]["kingdom"]
+        for e in rows(self._behavior("KingdomDecisionProposalBehavior").get("_kingdomDecisionsList")):
+            o = record(e)
+            realm = self._oid(o.get("_kingdom"))
+            due = ticks(o.get("TriggerTime")) or 0
+            if realm not in ks or realm != mine or due <= self.now:
+                continue
+            v = {"due": due, "realm": realm, "kind": o.type.split(".")[-1].replace("KingdomDecision", "").replace("Decision", ""), "clan": self._oid(o.get("ProposerClan")),
+                 "days": left(due), "repeal": bool(o.get("_isInvertedDecision")), "kingdom": None, "target": None, "settlement": None, "policy": None}
+            for k, x in o.items():
+                x = x if isinstance(x, tuple) and x[0] == "o" else None
+                if x is None or k in ("_kingdom", "ProposerClan"):
+                    continue
+                if x[1] in self.kingdoms:
+                    v["kingdom"] = x[1]
+                elif x[1] in self.clans:
+                    v["target"] = x[1]
+                elif x[1] in self.settlements:
+                    v["settlement"] = x[1]
+                elif s.obj(x) and s.obj(x).type.endswith("PolicyObject"):
+                    v["policy"] = self._sid(x)
+            votes.append(v)
+        votes.sort(key=lambda v: v["due"])
+        if votes:
+            asked = votes[0]["due"] - 2 * TICKS_PER_DAY
+            votes = votes[sum(self._oid(e.get("Kingdom")) == mine and (ticks(e.get("GameTime")) or 0) > asked for e in s.all(C + "LogEntries.KingdomDecisionConcludedLogEntry")):]
+
+        plots = []
+        for k, v in rows(mod("CivilWarBehavior", "_rebelFactionManager").get("2:1")):
+            for f in rows(v):
+                o = record(f)
+                realm, lead = self._oid(k), self._oid(o.get("2:1"))
+                if realm in ks and lead in self.clans:
+                    members = [self._oid(c) for c in rows(o.get("2:2")) if isinstance(c, tuple)]
+                    began = left(ticks(o.get("2:6")))
+                    plots.append({"realm": realm, "leader": lead, "clans": [c for c in dict.fromkeys([lead, *members]) if c in self.clans],
+                                  "name": s.text(o.get("2:7")) or "Plot", "days": -began if began is not None else None, "open": bool(o.get("2:5"))})
+        growth = {self._oid(k): round(v) for k, v in rows(mod("ExpansionismBehavior", "_expansionismManager").get("2:1"))
+                  if isinstance(k, tuple) and k[1] in ks and isinstance(v, (int, float))}
+
+        gid = lambda x: (self._hero_obj[x].get("Id") or 0) & 0xFFFFFFFF
+        clans, ties, homes = {}, [], defaultdict(list)
+        for i, c in self.clans.items():
+            if c["kingdom"] in ks and not c["eliminated"] and c["leader"] in self._hero_obj:
+                homes[c["kingdom"]].append(i)
+        for realm, ids in homes.items():
+            rel = lambda a, b: self._rel.get(frozenset((gid(self.clans[a]["leader"]), gid(self.clans[b]["leader"]))), 0)
+            crown = ks[realm]["ruling_clan"]
+            for n, i in enumerate(ids):
+                traits = self._props(self._hero_obj[self.clans[i]["leader"]].get("_heroTraits"))
+                clans[i] = {"ruler": rel(i, crown) if crown in ids and i != crown else None, "traits": {t: traits[t] for t in TRAITS if traits.get(t)}}
+                ties += [[i, j, r] for j in ids[n + 1:] if crown not in (i, j) and abs(r := rel(i, j)) >= 20]
+        return {"realms": realms, "pairs": list(pairs.values()), "treaties": treaties, "votes": votes, "plots": plots, "growth": growth, "clans": clans, "ties": ties}
 
     def banners(self):
         """{clan: its banner's layers}, the background first."""
@@ -615,6 +728,9 @@ class World:
                 names = {k.strip("_").lower(): n for k, v in e.items() if (n := self._who(v))}
                 text = self._sentence(name, names, e)
                 if text:
+                    if kind == "vote":
+                        for k in self.kingdoms.values():
+                            text = re.sub(("the " if "Empire" not in k["name"] else "") + re.escape(k["name"]) + r"\b", k["name"], text, flags=re.I)
                     t = (e.get("GameTime") or {}).get("_numTicks") or 0
                     out.append({"t": t, "date": date(t), "kind": kind, "text": text})
         out.sort(key=lambda r: -r["t"])
@@ -623,6 +739,10 @@ class World:
     @staticmethod
     def _sentence(kind, n, e):
         g = n.get
+        if kind == "KingdomDecisionConcludedLogEntry":   # the game's own sentence, whose gaps it only fills while running
+            t = re.sub(r"<[^>]*>", "", g("notificationtext") or "").replace("herhis", "their")
+            t = re.sub(r"\s+", " ", re.sub(r"\bto  +(?=despite|with)", "", t)).strip()
+            return ("The ruler " + t if t.startswith("of ") else t) or None
         v = list(n.values())
         first, second = (v + [None, None])[:2]
         forms = {

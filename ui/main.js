@@ -72,7 +72,7 @@ window.onPush = (ev, d) => {
 /* Redraw views that show save data, unless the user is in the middle of something. */
 function refresh(live, d) {
   const r = location.hash.slice(2) || "home", a = document.activeElement;
-  if (/^(smith|character|equipment|troops|heroes|encyclopedia|community|politics)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
+  if (/^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
   if (live && r === "map") return M.update?.();
   if (live && !/^(home|people|realms)/.test(r) && !(r === "economy" && d.workshops) && !(/^economy/.test(r) && d.market)) return;
   const y = $("#view").scrollTop, t = $(".tw")?.scrollTop; route();
