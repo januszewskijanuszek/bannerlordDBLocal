@@ -343,8 +343,8 @@ VIEWS.map = el => {
     return {kind: KIN[near] || near, name: GROUND[near]?.[0] || "Impassable ground", note: art.ids[q] === BLOCKED ? "Too steep or rough here to be crossed" : GROUND[near]?.[1] || ""};
   };
   const about = p => {
-    const line = (a, b) => `<div class="row sp"><span>${esc(a)}</span><b>${esc(b)}</b></div>`;
-    if (p.type === "Village") { const v = S.by.villages.get(p.village_type); return v?.makes.length ? v.makes.map(m => line(m.name, `${m.per_day} a day`)).join("") : `<small class="mute">Its goods are not known</small>`; }
+    const line = (a, b, item) => `<div class="row sp"><span>${item ? withIcon(item, esc(a)) : esc(a)}</span><b>${esc(b)}</b></div>`;
+    if (p.type === "Village") { const v = S.by.villages.get(p.village_type); return v?.makes.length ? v.makes.map(m => line(m.name, `${m.per_day} a day`, m.item)).join("") : `<small class="mute">Its goods are not known</small>`; }
     return !S.w ? `<small class="mute">Open a save to see its garrison</small>` : p.guard ? line("Footmen", num(p.guard.foot)) + line("Archers", num(p.guard.bow)) : `<small class="mute">No garrison</small>`;
   };
   const span = e => {

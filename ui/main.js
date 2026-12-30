@@ -31,7 +31,7 @@ $("#back").onclick = goBack;
 document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
 for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
 function setWorld(w) {
-  S.w = w; S.live = null;
+  S.w = w; S.live = null; forgetPictures();
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
 }
@@ -109,7 +109,7 @@ function find(q) {
   else { add(S.st.lords, "lord", () => "Lord"); add(S.st.settlements.filter(s => s.type !== "Hideout"), "place", s => s.type); }
   add(S.st.items, "item", i => words(i.type)); add(S.st.troops, "troop", t => `Tier ${t.tier} troop`); add(S.st.perks, "perk", p => skillName(p.skill)); add(S.st.policies, "policy", () => "Policy"); add(S.st.wanderers, "lord", () => "Wanderer");
   hit.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  box.innerHTML = hit.slice(0, 40).map(([, , k, id, n, l], i) => `<a class="${i ? "" : "on"}" data-open="${k}" data-id="${esc(id)}"><span>${esc(n)}</span><small>${esc(l)}</small></a>`).join("") || `<p class="mute" style="padding:8px">Nothing found.</p>`;
+  box.innerHTML = hit.slice(0, 40).map(([, , k, id, n, l], i) => `<a class="${i ? "" : "on"}" data-open="${k}" data-id="${esc(id)}"><span>${k === "item" ? withIcon(id, esc(n)) : esc(n)}</span><small>${esc(l)}</small></a>`).join("") || `<p class="mute" style="padding:8px">Nothing found.</p>`;
   box.hidden = false;
 }
 $("#find").oninput = e => S.st && find(e.target.value);
@@ -135,7 +135,7 @@ window.addEventListener("hashchange", () => { markView(); closeDrawer(); route()
 async function start() {
   try {
     const st = await call("static_data"), avg = s => Object.values(s).reduce((n, i) => { const x = S.by.items.get(i); return n + (x && x.type !== "HorseHarness" ? x.armor || 0 : 0); }, 0);
-    S.st = st;
+    S.st = st; drawerWidth(st.settings.drawer || 400);
     for (const k of ["items", "pieces", "templates", "skills", "perks", "policies", "buildings", "villages", "cultures", "troops", "wanderers", "lords", "settlements", "workshops"]) S.by[k] = index(st[k]);
     S.by.sclans = index(st.clans); S.by.skingdoms = index(st.kingdoms);
     for (const t of st.troops) t.armor = t.sets.length ? Math.round(t.sets.reduce((n, s) => n + avg(s), 0) / t.sets.length) : 0;

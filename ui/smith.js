@@ -149,7 +149,7 @@ VIEWS["smith/library"] = async el => {
   const rows = await call("save_designs");
   if (!$("#lsave")) return;
   table($("#lsave"), "lsave", {rows: rows.map((r, i) => ({...r, order: -i})), sort: "order", filters: [{k: "t", t: "All weapon types", o: S.st.templates.map(t => [t.id, t.name]), f: (r, v) => r.template === v}, {k: "m", t: "All in this save", o: [["u", "In use by someone"], ["m", "Recently forged or carried"]], f: (r, v) => v === "u" ? r.used_by.length : r.mine}],
-    cols: [{k: "name", t: "Weapon"}, {k: "template", t: "Type", v: r => tpl(r.template)?.name}, {k: "blade", t: "Blade or head", v: r => piece(r.design[0][0])?.name}, {k: "used", t: "Carried by", v: r => r.used_by.join(", ")}, {k: "order", t: "", h: (r) => `<button data-keep="${esc(r.id)}">Copy to my designs</button>`}],
+    cols: [itemCol("Weapon"), {k: "template", t: "Type", v: r => tpl(r.template)?.name}, {k: "blade", t: "Blade or head", v: r => piece(r.design[0][0])?.name}, {k: "used", t: "Carried by", v: r => r.used_by.join(", ")}, {k: "order", t: "", h: (r) => `<button data-keep="${esc(r.id)}">Copy to my designs</button>`}],
     open: r => loadDesign(r)});
   $("#lsave").addEventListener("click", guard(async e => { const id = e.target.dataset.keep; if (!id) return; const r = rows.find(x => x.id === id); await call("save_entry", {kind: "designs", entry: {name: r.name, template: r.template, design: r.design}}); toast(`${r.name} copied`); mine(); }));
 };
