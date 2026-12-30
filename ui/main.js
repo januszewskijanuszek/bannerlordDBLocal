@@ -1,13 +1,35 @@
 "use strict";
-const MENU = [["My campaign", [["home", "Overview"], ["people", "Characters"], ["realms", "Realms"], ["chronicle", "Chronicle"]]], ["Player", [["smith", "Smithing"], ["character", "Character builder"], ["equipment", "Equipment"]]], ["Army", [["troops", "Troops"], ["heroes", "Heroes"]]], ["Campaign", [["economy", "Economy"], ["politics", "Politics"], ["quests", "Quests"]]], ["World", [["map", "Map"], ["encyclopedia", "Encyclopedia"], ["community", "Community"]]]];
 let track = false;
 function route() {
   if (!S.st) return;
   const r = location.hash.slice(2) || "home", v = VIEWS[r] || VIEWS.home, old = $("#view"), el = old.cloneNode(false);  // a fresh node drops the last view's handlers
   old.replaceWith(el);
-  $("#menu").innerHTML = MENU.map(([t, l]) => `<h4>${t}</h4>${l.map(([k, n]) => `<a href="#/${k}" class="${r.split("/")[0] === k ? "on" : ""}">${n}</a>`).join("")}`).join("");
+  drawMenu();
   Promise.resolve().then(() => v(el)).catch(e => { console.error(e); el.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
 }
+/* Back for the main page. A view is its address plus what was picked on it; each entry also keeps how far it was scrolled. */
+const PICKS = {"politics": {get: () => [S.w && focus()?.sid, P.vote], set: ([r, v]) => { if (r !== (S.w && focus()?.sid)) P.on = null; P.realm = r; P.vote = v; }},
+  "encyclopedia": {get: () => [EN.kind], set: ([k]) => { EN.kind = k; }}, "economy": {get: () => [E.shop], set: ([s]) => { E.shop = s; }}, "economy/cities": {get: () => [E.city], set: ([c]) => { E.city = c; }}, "equipment": {get: () => [EQ.type], set: ([t]) => { EQ.type = t; }}, "troops/tree": {get: () => [A.culture], set: ([c]) => { A.culture = c; }}};
+const picksOf = r => PICKS[r] || (r.startsWith("politics/") ? PICKS.politics : null);
+const V = {now: null, past: []};
+const viewNow = () => { const r = location.hash.slice(2) || "home"; return {r, picks: picksOf(r)?.get() || []}; };
+/* Call when the page is about to change, while the old one is still on screen. */
+function markView() {
+  const n = viewNow(), o = V.now;
+  if (o && o.r === n.r && String(o.picks) === String(n.picks)) return;
+  if (o) V.past = [...V.past, {...o, y: $("#view").scrollTop, t: $("#view .tw")?.scrollTop}].slice(-50);
+  V.now = n; $("#back").disabled = !V.past.length;
+}
+function goBack() {
+  const p = V.past.pop(); if (!p || !S.st) return;
+  picksOf(p.r)?.set(p.picks);
+  V.now = {r: p.r, picks: p.picks}; $("#back").disabled = !V.past.length;
+  history.replaceState(null, "", "#/" + p.r); closeDrawer(); route();
+  setTimeout(() => { $("#view").scrollTop = p.y; const t = $("#view .tw"); if (t && p.t) t.scrollTop = p.t; }, 0);
+}
+$("#back").onclick = goBack;
+document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
+for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
 function setWorld(w) {
   S.w = w; S.live = null;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
@@ -109,7 +131,7 @@ async function setTrack(on) {
   status(track ? r.live ? "Following new saves and the live link" : "Following new saves of this campaign" : S.w.summary.date);
   if (location.hash === "#/map") M.update?.();
 }
-window.addEventListener("hashchange", () => { closeDrawer(); route(); });
+window.addEventListener("hashchange", () => { markView(); closeDrawer(); route(); });
 async function start() {
   try {
     const st = await call("static_data"), avg = s => Object.values(s).reduce((n, i) => { const x = S.by.items.get(i); return n + (x && x.type !== "HorseHarness" ? x.armor || 0 : 0); }, 0);
@@ -119,7 +141,7 @@ async function start() {
     for (const t of st.troops) t.armor = t.sets.length ? Math.round(t.sets.reduce((n, s) => n + avg(s), 0) / t.sets.length) : 0;
     $("#ver").textContent = `Bannerlord ${st.version}`;
     if (st.warnings.length) console.warn(st.warnings);
-    route();
+    markView(); route();
     const l = await listSaves(), want = l.find(s => s.file === st.settings.save) || l[0];
     if (want) { $("#save").value = want.file; await openSave(want.file); }
   } catch (e) { $("#view").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }

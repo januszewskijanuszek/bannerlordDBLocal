@@ -11,7 +11,7 @@ VIEWS["troops/tree"] = el => {
   const mine = S.st.troops.filter(t => t.culture === A.culture), roots = mine.filter(t => !t.from && t.upgrades.length);
   const node = (t, seen = new Set()) => { if (seen.has(t.id)) return ""; const s2 = new Set(seen).add(t.id); return `<div class="tn"><div class="unit" data-open="troop" data-id="${esc(t.id)}">${esc(t.name)}<small>Tier ${t.tier} · ${esc(t.group)} · ${t.wage}/day</small></div>${t.upgrades.length ? `<div class="kids">${t.upgrades.map(u => node(S.by.troops.get(u), s2)).join("")}</div>` : ""}</div>`; };
   el.innerHTML = head("Troops", TR_TABS, "troops/tree") + `<div class="filters"><select id="tc" aria-label="Culture">${options(uniq(S.st.troops.filter(t => t.upgrades.length).map(t => t.culture)).map(c => [c, cultureName(c)]).sort((a, b) => a[1].localeCompare(b[1])), A.culture)}</select></div><div class="tree">${roots.map(r => node(r)).join("")}</div>`;
-  $("#tc").onchange = e => { A.culture = e.target.value; VIEWS["troops/tree"](el); };
+  $("#tc").onchange = e => { A.culture = e.target.value; markView(); VIEWS["troops/tree"](el); };
 };
 VIEWS["troops/compare"] = el => {
   el.innerHTML = head("Troops", TR_TABS, "troops/compare") + `<div id="ca" class="filters"></div><div id="ct"></div>`;

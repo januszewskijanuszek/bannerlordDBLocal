@@ -86,6 +86,14 @@ class Backend:
             raise ValueError("Not map settings")
         self.store.settings({"map": value})
 
+    def menu_settings(self, value):
+        """Remember how the menu is arranged: its sections with their tabs, and whether it is put away."""
+        rows = value.get("sections") if isinstance(value, dict) else None
+        if not isinstance(rows, list) or len(rows) > 100 or not all(
+                isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and isinstance(r[1], list) and all(isinstance(t, str) for t in r[1]) for r in rows):
+            raise ValueError("Not menu settings")
+        self.store.settings({"menu": {"sections": [[n[:40], t] for n, t in rows], "hidden": bool(value.get("hidden"))}})
+
     def saves(self):
         """Saves of the installed game's version line (e.g. every v1.5.x)."""
         self.ready.wait()
@@ -235,4 +243,4 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings")
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings", "menu_settings")

@@ -138,8 +138,8 @@ function polWire(el, draw) {
   el.addEventListener("click", e => {
     if (e.target.closest("[data-open]")) return;
     const r = e.target.closest("[data-realm]"), g = e.target.closest("[data-go]");
-    if (r) { P.realm = r.dataset.realm; P.on = null; P.vote = ""; draw(el); }
-    else if (g) { const [to, sid] = g.dataset.go.split("|"); if (sid) P.realm = sid; if (location.hash === "#/" + to) draw(el); else location.hash = "#/" + to; }
+    if (r) { P.realm = r.dataset.realm; P.on = null; P.vote = ""; markView(); draw(el); }
+    else if (g) { const [to, sid] = g.dataset.go.split("|"); if (sid) P.realm = sid; if (location.hash === "#/" + to) { markView(); draw(el); } else location.hash = "#/" + to; }
   });
 }
 const polView = fn => el => { if (!S.w) { el.innerHTML = head("Politics", POL, location.hash.slice(2)) + needSave(); return; } if (!focus()) { el.innerHTML = head("Politics", POL, location.hash.slice(2)) + `<div class="empty">No kingdom is left in this save.</div>`; return; } fn(el); if (!el.wired) { el.wired = 1; polWire(el, fn); } };
@@ -239,8 +239,8 @@ VIEWS["politics/council"] = polView(el => {
     <div class="polo"><div><div class="tw" style="max-height:none"><table><thead><tr><th>Clan</th><th>Mood</th><th class="r">Relation</th><th class="r">Influence</th><th class="r">Troops</th><th class="r">Fiefs</th><th>Leader</th></tr></thead><tbody>${cs.sort((a, b) => b.influence - a.influence).map(c => { const m = mood(c), t = Object.entries(p.clans[c.id]?.traits || {}).map(([x, v]) => TRAIT[x][+(v > 0)]); return `<tr><td><span class="row" style="flex-wrap:nowrap">${flag(c.id)}<span>${clanLink(c.id)}<br><small class="mute">Tier ${c.tier}${c.mercenary ? ", mercenaries" : c.minor && c.id !== k.ruling_clan ? ", minor clan" : ""}</small></span></span></td><td class="wrap">${c.id === k.ruling_clan ? "Ruling clan" : c.id === you ? "Your clan" : m ? `<b style="color:${m.color}">${m.name}</b><br><small class="mute">${esc(cap(m.why.join(", ")))}</small>` : "–"}</td><td class="r">${rel(p.clans[c.id]?.ruler)}</td><td class="r${c.influence < 0 ? " bad" : ""}">${num(c.influence)}</td><td class="r">${num(troops[c.id] || 0)}</td><td class="r">${c.fiefs || 0}</td><td class="wrap lead">${heroLink(c.leader)}<br><small class="mute">${esc(t.join(", ") || "No strong traits")}</small></td></tr>`; }).join("")}</tbody></table></div></div>
       <div><div class="card"><h2>Plots against the ruler</h2>${plots.map(x => `<div class="plot"><b>${esc(x.name)}</b><small>${x.open ? "In open revolt" : "In secret"}${x.days != null ? `, ${days(x.days)}` : ""}</small><p>${x.clans.map(clanLink).join(", ")}</p></div>`).join("") || `<p class="mute">None known.</p>`}</div>
         <div class="card" style="margin-top:16px"><h2>Friends and feuds</h2>${good.length ? `<h3>Closest friends</h3>${good.map(tie).join("")}` : ""}${bad.length ? `<h3>Worst feuds</h3>${bad.map(tie).join("")}` : ""}${ties.length ? "" : `<p class="mute">The clans hold no strong feelings for each other.</p>`}</div></div></div>`;
-  $("#pvote").onchange = e => { P.vote = e.target.value; VIEWS["politics/council"](el); };
-  $("#pside").onclick = e => { if (e.target.dataset.law) { P.vote = e.target.dataset.law; VIEWS["politics/council"](el); } };
+  $("#pvote").onchange = e => { P.vote = e.target.value; markView(); VIEWS["politics/council"](el); };
+  $("#pside").onclick = e => { if (e.target.dataset.law) { P.vote = e.target.dataset.law; markView(); VIEWS["politics/council"](el); } };
 });
 
 /* Laws work without a save too: then there is no realm to compare with. */

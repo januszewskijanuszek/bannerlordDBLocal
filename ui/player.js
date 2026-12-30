@@ -52,7 +52,7 @@ const eqBase = [{k: "tier", t: "Tier", r: 1}, {k: "weight", t: "Weight", r: 1}, 
 const eqFilters = () => [{k: "tier", t: "All tiers", o: [1, 2, 3, 4, 5, 6], f: (i, v) => i.tier == v}, {k: "c", t: "All cultures", o: S.st.cultures.filter(c => c.main).map(c => [c.id, c.name]), f: (i, v) => i.culture === v}, {k: "m", t: "Any source", o: [["y", "Sold in markets"], ["n", "Not sold"]], f: (i, v) => i.merch === (v === "y")}];
 VIEWS.equipment = el => {
   el.innerHTML = head("Equipment", EQ_TABS, "equipment") + `<div style="margin-bottom:10px">${[...WEAPONS, ...ARMORS, "Horse"].map(t => `<button class="chip ${t === EQ.type ? "on" : ""}" data-t="${t}">${words(t).replace("Cape", "Shoulders").replace("Hand Armor", "Gloves")}</button>`).join("")}</div><div id="eq"></div>`;
-  el.onclick = e => { if (e.target.dataset.t) { EQ.type = e.target.dataset.t; VIEWS.equipment(el); } };
+  el.onclick = e => { if (e.target.dataset.t) { EQ.type = e.target.dataset.t; markView(); VIEWS.equipment(el); } };
   const cols = eqCols(EQ.type);
   table($("#eq"), "eq" + EQ.type, {rows: S.st.items.filter(i => i.type === EQ.type), sort: cols[0].k, filters: eqFilters(), height: "calc(100vh - 250px)", cols: [{k: "name", t: "Item"}, ...cols, ...eqBase, {k: "id", t: "", h: i => `<button data-cmp="${esc(i.id)}">Compare</button>`}], open: i => OPEN.item(i.id)});
   $("#eq").addEventListener("click", e => { const id = e.target.dataset.cmp; if (!id) return; if (!EQ.cmp.includes(id)) EQ.cmp = [...EQ.cmp, id].slice(-5); toast(`${itemName(id)} added. ${plural(EQ.cmp.length, "item")} to compare.`); });
