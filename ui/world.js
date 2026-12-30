@@ -79,7 +79,7 @@ const KINDS = {
 VIEWS.encyclopedia = el => {
   const [, rows, cols, open, filters] = KINDS[EN.kind];
   el.innerHTML = head("Encyclopedia") + `<div style="margin-bottom:10px" id="ek">${Object.entries(KINDS).map(([k, v]) => `<button class="chip ${k === EN.kind ? "on" : ""}" data-k="${k}">${v[0]}</button>`).join("")}</div><div id="en"></div>`;
-  $("#ek").onclick = e => { if (e.target.dataset.k) { EN.kind = e.target.dataset.k; VIEWS.encyclopedia(el); } };
+  $("#ek").onclick = e => { if (e.target.dataset.k) { EN.kind = e.target.dataset.k; markView(); VIEWS.encyclopedia(el); } };
   table($("#en"), "en" + EN.kind, {rows: rows(), cols: cols(), open, filters: filters?.() || [], height: "calc(100vh - 250px)", search: r => `${r.name} ${r.primary || ""} ${(r.effects || []).join(" ")}`});
 };
 
