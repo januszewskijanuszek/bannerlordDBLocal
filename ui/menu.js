@@ -1,9 +1,9 @@
 "use strict";
-/* The menu on the left. Its sections can be added, named and dragged about, and tabs can be dragged between them.
+/* The menu on the left. Its sections can be added, named and dragged about, tabs can be dragged between them, and the whole menu can be put away.
    Tab names are fixed. */
 const TABS = {home: "Overview", people: "Characters", realms: "Realms", chronicle: "Chronicle", smith: "Smithing", character: "Character builder", equipment: "Equipment", troops: "Troops", heroes: "Heroes", economy: "Economy", politics: "Politics", quests: "Quests", map: "Map", encyclopedia: "Encyclopedia", community: "Community"};
 const SECTIONS = [["My campaign", ["home", "people", "realms", "chronicle"]], ["Player", ["smith", "character", "equipment"]], ["Army", ["troops", "heroes"]], ["Campaign", ["economy", "politics", "quests"]], ["World", ["map", "encyclopedia", "community"]]];
-const NAV = {list: null, edit: -1, fresh: false, drag: null, moved: false};
+const NAV = {list: null, hidden: false, edit: -1, fresh: false, drag: null, moved: false};
 const ICON = {pen: `<path d="M4 20h4L19 9l-4-4L4 16z"/>`, bin: `<path d="M6 6l12 12M18 6 6 18"/>`, plus: `<path d="M12 5v14M5 12h14"/>`};
 const menuIcon = k => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -16,9 +16,15 @@ function loadMenu() {
     if (!to) list.push(to = [n, []]);
     to[1].push(k);
   }
-  NAV.list = list;
+  NAV.list = list; showNav(!s.hidden);
 }
-const saveMenu = () => { const value = {sections: NAV.list}; S.st.settings.menu = value; call("menu_settings", {value}).catch(e => toast(`The menu could not be saved: ${e.message}`)); };
+const saveMenu = () => { const value = {sections: NAV.list, hidden: NAV.hidden}; S.st.settings.menu = value; call("menu_settings", {value}).catch(e => toast(`The menu could not be saved: ${e.message}`)); };
+function showNav(on) {
+  NAV.hidden = !on; document.body.classList.toggle("nonav", !on);
+  const b = $("#burger"), t = on ? "Hide the menu (Ctrl+B)" : "Show the menu (Ctrl+B)";
+  b.title = t; b.setAttribute("aria-label", t); b.setAttribute("aria-expanded", on);
+}
+const toggleNav = () => { if (!S.st || !NAV.list) return; showNav(NAV.hidden); saveMenu(); };
 
 function drawMenu() {
   if (!NAV.list) loadMenu();
@@ -95,5 +101,7 @@ function endDrag(keep) {
   });
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && NAV.drag?.on) { e.stopPropagation(); endDrag(false); }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); toggleNav(); }
   }, true);
+  $("#burger").onclick = toggleNav;
 }
