@@ -20,6 +20,9 @@ const days = n => n < 1 ? "less than a day" : plural(n, "day");
 
 /* Flags are drawn by the backend the first time; pictures asking for one get it as soon as it is there. */
 const flag = (clanId, cls = "") => { const c = clan(clanId); return `<img class="flag ${cls}" alt="" data-flag="${esc(c?.sid || "")}"${M.flags?.get(c?.sid) ? ` src="${M.flags.get(c.sid).src}"` : ""}>`; };
+/* The large banner at the top of a clan's or kingdom's page in the side window. */
+const bigFlag = (sid, color) => { if (!sid) return ""; flags(); const f = M.flags?.get(sid); return `<div class="banner" style="--c:${esc(color || "#3a414d")}"><img class="flag xxl" alt="" data-flag="${esc(sid)}"${f ? ` src="${f.src}"` : ""}></div>`; };
+const realmFlag = k => bigFlag(clan(k.ruling_clan)?.sid || "kingdom:" + k.sid, k.color);   // a fallen realm has no ruling clan left, only its own banner
 function fillFlags() { for (const i of $$("[data-flag]")) { const f = M.flags?.get(i.dataset.flag); if (f) i.setAttribute(i.tagName === "IMG" ? "src" : "href", f.src); } }
 
 /* Everything between realm k and the others, seen from k. Tribute is what k receives a day, less than 0 when it pays. */

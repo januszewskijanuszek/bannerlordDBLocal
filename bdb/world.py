@@ -616,13 +616,13 @@ class World:
         return {"realms": realms, "pairs": list(pairs.values()), "treaties": treaties, "votes": votes, "plots": plots, "growth": growth, "clans": clans, "ties": ties}
 
     def banners(self):
-        """{clan: its banner's layers}, the background first."""
+        """{clan, or "kingdom:" and a kingdom: its banner's layers}, the background first."""
         s, out = self.s, {}
-        for c in s.all(C + "Clan"):
-            b = s.obj(c.get("_banner"))
+        for key, c, b in [*(("", c, c.get("_banner")) for c in s.all(C + "Clan")), *(("kingdom:", k, k.get("Banner")) for k in s.all(C + "Kingdom"))]:
+            b = s.obj(b) if b else None
             rows = [s.obj(x) for x in s.items(b.get("_bannerDataList"))] if b and b.get("_bannerDataList") else []
             if rows and c.get("StringId"):
-                out[c["StringId"]] = [{"mesh": r.get("_meshId") or 0, "color": r.get("_colorId") or 0, "color2": r.get("_colorId2") or 0,
+                out[key + c["StringId"]] = [{"mesh": r.get("_meshId") or 0, "color": r.get("_colorId") or 0, "color2": r.get("_colorId2") or 0,
                                        "size": tuple(r.get("_size") or (FULL, FULL)), "pos": tuple(r.get("_position") or (FULL / 2, FULL / 2)),
                                        "stroke": bool(r.get("_drawStroke")), "mirror": bool(r.get("_mirror")), "turn": round(r.get("_rotationValue") or 0, 4)} for r in rows]
         return out

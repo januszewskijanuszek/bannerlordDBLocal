@@ -50,13 +50,13 @@ const OPEN = {
   clan(id) {
     const c = clan(+id); if (!c) return;
     const m = S.w.heroes.filter(h => h.clan === c.id && !h.dead).sort((a, b) => b.level - a.level), f = S.w.settlements.filter(s => s.clan === c.id && s.type !== "Village");
-    drawer(`<h1>${esc(c.name)}</h1><p class="mute">${c.minor ? "Minor clan" : "Noble clan"}${c.mercenary ? ", under mercenary contract" : ""}</p>${kv([["Kingdom", realm(c.kingdom)], ["Leader", heroLink(c.leader)], ["Tier", c.tier], ["Renown", num(c.renown)], ["Influence", num(c.influence)], ["Culture", esc(cultureName(c.culture))]])}
+    drawer(`<h1>${esc(c.name)}</h1><p class="mute">${c.minor ? "Minor clan" : "Noble clan"}${c.mercenary ? ", under mercenary contract" : ""}</p>${bigFlag(c.sid, kingdom(c.kingdom)?.color)}${kv([["Kingdom", realm(c.kingdom)], ["Leader", heroLink(c.leader)], ["Tier", c.tier], ["Renown", num(c.renown)], ["Influence", num(c.influence)], ["Culture", esc(cultureName(c.culture))]])}
       <h3>Fiefs</h3>${f.map(s => settLink(s.id)).join(", ") || "None"}<h3>Members</h3>${m.map(h => `<div class="row sp"><span>${heroLink(h.id)} <small class="mute">${h.age}</small></span><small class="mute">${esc(h.where)}</small></div>`).join("")}`);
   },
   kingdom(id) {
     const k = kingdom(+id); if (!k) return;
     const cs = S.w.clans.filter(c => c.kingdom === k.id && !c.eliminated).sort((a, b) => b.renown - a.renown);
-    drawer(`<h1>${esc(k.name)}</h1>${kv([["Ruler", heroLink(clan(k.ruling_clan)?.leader)], ["Towns / castles", `${k.towns || 0} / ${k.castles || 0}`], ["Troops in the field", num(k.field || 0)], ["Garrisons", num(k.garrisons || 0)], ["Treasury", num(k.treasury)]])}
+    drawer(`<h1>${esc(k.name)}</h1>${realmFlag(k)}${kv([["Ruler", heroLink(clan(k.ruling_clan)?.leader)], ["Towns / castles", `${k.towns || 0} / ${k.castles || 0}`], ["Troops in the field", num(k.field || 0)], ["Garrisons", num(k.garrisons || 0)], ["Treasury", num(k.treasury)]])}
       <h3>At war with</h3>${k.wars.map(w => `<div class="row sp"><span>${realm(w.with)}</span><small class="mute">${plural(w.days, "day")}, lost ${num(w.lost)}, killed ${num(w.killed)}</small></div>`).join("") || "Nobody"}
       <h3>Policies</h3>${k.policies.map(p => link("policy", p, S.by.policies.get(p)?.name || words(p))).join(", ") || "None"}<h3>Clans</h3>${cs.map(c => `<div class="row sp">${clanLink(c.id)}<small class="mute">tier ${c.tier}, ${plural(c.fiefs, "fief")}</small></div>`).join("")}<p style="margin-top:14px">${esc(k.text)}</p>`);
   },
@@ -80,7 +80,7 @@ const OPEN = {
   policy(id) { const p = S.by.policies.get(id); if (p) drawer(`<h1>${esc(p.name)}</h1><p style="margin-top:10px">${esc(p.text)}</p><h3>Effects</h3>${p.effects.map(x => `<p>${esc(x)}</p>`).join("")}<h3>Ideology</h3>${ideology(p)}`); },
   perk(id) { const p = S.by.perks.get(id); if (p) drawer(`<h1>${esc(p.name)}</h1><p class="mute">${esc(skillName(p.skill))} ${p.level}</p><h3>${esc(words(p.primary_role))}</h3><p>${esc(p.primary)}</p>${p.secondary ? `<h3>${esc(words(p.secondary_role))}</h3><p>${esc(p.secondary)}</p>` : ""}${p.alt ? `<h3>Alternative</h3>${link("perk", p.alt, S.by.perks.get(p.alt)?.name)}` : ""}`); },
   place(id) { const s = S.by.settlements.get(id); if (!s) return; const v = S.by.villages.get(s.village_type); drawer(`<h1>${esc(s.name)}</h1><p class="mute">${esc(s.type)}, ${esc(cultureName(s.culture))}</p>${pinButton(s.id, s.x)}${v ? `<h3>Produces</h3>${makesChips(v.makes)}` : ""}<p style="margin-top:12px">${esc(s.text)}</p>`); },
-  text(id) { const [k, i] = id.split("|"), x = S.by[k].get(i); if (x) drawer(`<h1>${esc(x.name)}</h1><p style="margin-top:12px">${esc(x.text || "")}</p>${x.makes ? makesChips(x.makes) : ""}`); },
+  text(id) { const [k, i] = id.split("|"), x = S.by[k].get(i), c = k === "sclans" && S.sid?.clans.get(i), r = k === "skingdoms" ? S.sid?.kingdoms.get(i) : c && kingdom(c.kingdom); if (x) drawer(`<h1>${esc(x.name)}</h1>${c ? bigFlag(c.sid, r?.color) : r ? realmFlag(r) : ""}<p style="margin-top:12px">${esc(x.text || "")}</p>${x.makes ? makesChips(x.makes) : ""}`); },
 };
 const pick = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 const kingdomOf = h => clan(h.clan)?.kingdom ?? null;

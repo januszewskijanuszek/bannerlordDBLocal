@@ -15,9 +15,9 @@ from PIL import Image
 
 from .mapart import lz4_block
 
-VERSION = 2
+VERSION = 3
 FIELD, VIEW = 1528, 680          # the whole field, and how much of its middle a flag shows
-W, H, FINE = 72, 92, 3           # flag size, drawn this many times larger first
+W, H, FINE = 144, 184, 2           # flag size, drawn this many times larger first
 TEXTURE = "cbcb74c9"             # how a texture entry's type id starts
 
 

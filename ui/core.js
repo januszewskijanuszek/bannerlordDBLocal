@@ -78,7 +78,7 @@ function drawer(html) {
 }
 function drawerBack() {
   const p = D.past.pop(), b = $("#dbody"); if (!p) return;
-  D.html = p.html; b.replaceChildren(...p.nodes); b.onclick = p.onclick; $("#drawer").scrollTop = p.y; $("#dback").disabled = !D.past.length;
+  D.html = p.html; b.replaceChildren(...p.nodes); b.onclick = p.onclick; $("#drawer").scrollTop = p.y; fillFlags(); $("#dback").disabled = !D.past.length;
 }
 function closeDrawer() { $("#drawer").hidden = true; D.past = []; D.html = null; $("#dback").disabled = true; }
 /* The side window's width: drag its left edge, or use the arrow keys on it. */
