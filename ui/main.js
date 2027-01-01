@@ -89,6 +89,13 @@ window.onPush = (ev, d) => {
   if (!S.w) return;
   if (ev === "world") { const l = S.live, old = S.wb; setWorld(d); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
+  if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
+  if (ev === "other") {
+    if (!d) return status("The game is running a new campaign. Save it once in the game to follow it here");
+    status(""); $("#status").innerHTML = `<button class="pri">Switch to ${esc(d.character)}, day ${num(d.day)}</button> The game is running another campaign`;
+    $("#status button").onclick = guard(async () => { await listSaves(d.file); await openSave(d.file); });
+    toast(`The game is running another campaign: ${d.character}. Use the Switch button at the top to follow it.`); listSaves($("#save").value);
+  }
   if (ev === "track_error") status("Could not read the newest save yet, trying again");
 };
 /* Redraw views that show save data, unless the user is in the middle of something. */

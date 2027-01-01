@@ -240,7 +240,8 @@ class Backend:
     # --- tracking ------------------------------------------------------------
     def track(self, on):
         self.tracking = bool(on)
-        self._live_stamp = None
+        self._live_stamp = self._told = None
+        self._heard = time.time()
         return {"on": self.tracking, "live": livelink.installed(self.game)}
 
     def install_live(self, on):
@@ -252,7 +253,7 @@ class Backend:
 
     def _watch(self):
         """While tracking: follow new saves of the open campaign, and the live link if it is running."""
-        pending = None
+        pending, tries = None, 0
         while not self._stop.wait(1.0):
             if not self.tracking or self.world is None:
                 pending = None
@@ -262,13 +263,19 @@ class Backend:
                 files = [(p.stat().st_mtime_ns, p.stat().st_size, p) for p in paths.saves_dir().glob("*.sav")]
                 stamp, size, newest = max(files, key=lambda f: f[0])
                 if stamp <= self._stamp:
+                    tries = 0
                     continue
                 if pending != (stamp, size, newest):  # still being written; look again next second
                     pending = (stamp, size, newest)
                     continue
-                pending = None
-                self._stamp = stamp
-                if read_metadata(newest).get("UniqueGameId") != self.world.s.meta.get("UniqueGameId"):
+                pending, tries = None, tries + 1
+                if tries > 5:  # unreadable for good: wait for the next one
+                    self._stamp = stamp
+                    continue
+                game = read_metadata(newest).get("UniqueGameId")
+                if game != self._game():
+                    self._stamp = stamp
+                    self._other(game)
                     continue
                 self.push("world", self.open_save(newest.name))
             except (OSError, ValueError, SaveError) as e:
@@ -276,15 +283,34 @@ class Backend:
 
     def _poll_live(self):
         p = paths.live_file()
-        if not p.exists():
+        st = p.stat() if p.exists() else None
+        if st is None or time.time() - st.st_mtime > 20:
+            if self._heard and time.time() - self._heard > 15 and livelink.installed(self.game):
+                self._heard = None  # say it once, until values arrive again
+                if not self._told:
+                    self.push("quiet", {})
             return
-        st = p.stat()
-        if st.st_mtime_ns == self._live_stamp or time.time() - st.st_mtime > 20:
+        self._heard = time.time()
+        if st.st_mtime_ns == self._live_stamp:
             return
         self._live_stamp = st.st_mtime_ns
         d = json.loads(p.read_text("utf-8"))
-        if d.get("game") == self.world.s.meta.get("UniqueGameId"):
+        if d.get("game") == self._game():
+            self._told = None
             self.push("live", d)
+        elif d.get("game"):
+            self._other(d["game"])
+
+    def _game(self):
+        return self.world.s.meta.get("UniqueGameId")
+
+    def _other(self, game):
+        """The player is in another campaign than the one open here: offer its newest save, once."""
+        s = next((s for s in self.saves() if s["game"] == game), None)
+        told = (self._game(), game, bool(s))
+        if self._told != told:
+            self._told = told
+            self.push("other", s and {k: s[k] for k in ("file", "character", "day")})
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",

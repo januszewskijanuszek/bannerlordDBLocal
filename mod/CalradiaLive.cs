@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
@@ -19,7 +20,7 @@ namespace CalradiaLive
     {
         private const float Interval = 3f;
         private float _wait;
-        private bool _failed;
+        private int _fails;
         private static int _count;
 
         private static string Folder
@@ -34,22 +35,32 @@ namespace CalradiaLive
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
-            if (_failed) return;
             _wait += dt;
             if (_wait < Interval) return;
             _wait = 0f;
             try
             {
-                if (Campaign.Current == null || Hero.MainHero == null || MobileParty.MainParty == null) return;
+                if (!Ready()) return;
                 Write(Snapshot());
+                _fails = 0;
             }
             catch (IOException) { }      // the app was reading the file; try again next time
             catch (UnauthorizedAccessException) { }
-            catch (Exception e)          // never disturb the game: report once and stop
+            catch (Exception e)          // never disturb the game: report it, then try again after a growing pause (a minute at most)
             {
-                _failed = true;
+                _wait = -Math.Min(57f, 3f * _fails++);
+                if (_fails > 1) return;
                 try { File.WriteAllText(Path.Combine(Folder, "error.txt"), e.ToString()); } catch (Exception) { }
             }
+        }
+
+        /// While a save loads, the campaign exists but is only half built. It is whole once the map has opened.
+        private static bool Ready()
+        {
+            if (Campaign.Current == null || Game.Current == null || Game.Current.GameStateManager == null) return false;
+            bool map = false;
+            foreach (GameState s in Game.Current.GameStateManager.GameStates) if (s is MapState) map = true;
+            return map && Hero.MainHero != null && MobileParty.MainParty != null;
         }
 
         private static void Write(string json)
