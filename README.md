@@ -5,6 +5,7 @@ Desktop companion for Mount & Blade II: Bannerlord. Start it with `Calradia Comp
 - Game data is read from the installed game each start, so it always matches your version.
 - Saves are opened read-only. Only saves from the installed version line (e.g. 1.5.x) are listed.
 - The map is drawn once from the game's own terrain (heights, biomes, trees) and cached in `userdata/map`.
+- History is kept per campaign in `userdata/history`: one entry per in-game day, from the saves and from the live link while tracking.
 - Item icons and portraits are drawn once from the game's own 3D models and kept in `userdata/pictures`.
 - Politics shows war exhaustion, non-aggression pacts and plots only when the save uses the Diplomacy mod.
 - Your designs, builds, loadouts, armies and policy sets are stored in `userdata/`.

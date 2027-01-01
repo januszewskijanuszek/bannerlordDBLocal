@@ -37,7 +37,7 @@ VIEWS["realms/parties"] = el => {
   table($("#pa"), "parties", {rows: S.w.parties, sort: "troops", search: partyName, filters: [{k: "t", t: "All kinds", o: uniq(S.w.parties.map(p => p.kind)), f: (p, v) => p.kind === v}, {k: "k", t: "All kingdoms", o: S.w.kingdoms.filter(k => !k.eliminated).map(k => [k.id, k.name]), f: (p, v) => clan(p.clan)?.kingdom == v}], cols: [{k: "n", t: "Party", v: partyName}, {k: "kind", t: "Kind"}, {k: "k", t: "Kingdom", v: p => kingdom(clan(p.clan)?.kingdom)?.name, h: p => realm(clan(p.clan)?.kingdom)}, {k: "troops", t: "Troops", r: 1}, {k: "wounded", t: "Wounded", r: 1}, {k: "in", t: "At", v: p => sett(p.in)?.name, h: p => settLink(p.in)}, {k: "target", t: "Heading to", v: p => sett(p.target)?.name, h: p => settLink(p.target)}, {k: "army", t: "Army", v: p => p.army ? "Yes" : ""}], open: p => guard(OPEN.party)(p.id)});
 };
 VIEWS.chronicle = el => {
-  el.innerHTML = head("Chronicle"); if (!S.w) { el.innerHTML += needSave(); return; }
+  el.innerHTML = head("Chronicle", CH_TABS, "chronicle"); if (!S.w) { el.innerHTML += needSave(); return; }
   el.innerHTML += `<div id="ch"></div>`;
   table($("#ch"), "log", {rows: S.w.log, sort: "t", search: l => l.text, filters: [{k: "k", t: "All events", o: uniq(S.w.log.map(l => l.kind)).map(k => [k, words(k)]), f: (l, v) => l.kind === v}], cols: [{k: "t", t: "Date", r: 0, v: l => -l.t, h: l => esc(l.date)}, {k: "text", t: "Event"}, {k: "kind", t: "Kind", v: l => words(l.kind)}]});
 };

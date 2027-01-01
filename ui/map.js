@@ -134,7 +134,7 @@ function realmShapes(forts, world) {
       else { loop = [...loop.slice(first), ...loop.slice(0, first), loop[first]]; let part = [points[loop[0]]]; for (const i of loop.slice(1)) { part.push(points[i]); if (fixed(i)) { line.push(...soften(part, false).slice(0, -1)); part = [points[i]]; } } }
       line.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p)); path.closePath();
     }
-    return {color: kingdom(id)?.color || "#8c8f98", path};
+    return {color: (M.then ? M.then.hue.get(id) : kingdom(id)?.color) || "#8c8f98", path};
   });
 }
 /* Where realm colours may show: land within reach of a town or castle, fading out beyond. */
@@ -187,18 +187,19 @@ async function mapArt() {
 
 VIEWS.map = el => {
   const places = () => S.w ? S.w.settlements.filter(s => s.x != null && s.type !== "Hideout") : S.st.settlements.filter(s => s.type !== "Hideout");
-  const color = s => S.w ? kingdom(s.kingdom)?.color || "#8b8f98" : S.by.cultures.get(s.culture)?.color || "#8b8f98";
+  const then = s => M.then?.own.get(s.type === "Village" ? sett(s.bound)?.sid : s.sid);   // the realm that held it on the day being shown
+  const color = s => M.then ? then(s)?.[2] || "#8b8f98" : S.w ? kingdom(s.kingdom)?.color || "#8b8f98" : S.by.cultures.get(s.culture)?.color || "#8b8f98";
   if (!M.loaded) { M.loaded = true; const o = S.st.settings.map || {}; Object.assign(M.show, o.show); for (const k of ["mode", "realms", "plates"]) if (o[k] != null) M[k] = o[k]; }
   el.innerHTML = `<div class="head maphead"><h1>Map</h1>${S.w ? `<span class="mfind"><input type="search" id="mq" placeholder="Follow a character" aria-label="Follow a character"><div id="mf" hidden></div></span>` : ""}
     <button id="mgear" title="Map settings" aria-label="Map settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
-    <div id="mbox"><canvas id="map"></canvas><div id="mbar" hidden></div><div id="mcorner"><div id="mleg" hidden></div><div class="tabs" id="mm"><a data-m="look">Terrain</a><a data-m="biome">Biomes</a></div></div><div id="mhint"><kbd>Alt</kbd> terrain, garrisons and village goods<br><kbd>Tab</kbd> fade between Terrain and Biomes</div><div id="mload">Drawing the map from your game's terrain. This takes a few seconds the first time.</div></div><div id="mtip" hidden></div>`;
+    <div id="mbox"><canvas id="map"></canvas><div id="mbar" hidden></div><div id="mline" hidden></div><div id="mcorner"><div id="mleg" hidden></div><div class="tabs" id="mm"><a data-m="look">Terrain</a><a data-m="biome">Biomes</a></div>${S.w ? `<button id="mago" aria-pressed="false">Timeline</button>` : ""}</div><div id="mhint"><kbd>Alt</kbd> terrain, garrisons and village goods<br><kbd>Tab</kbd> fade between Terrain and Biomes</div><div id="mload">Drawing the map from your game's terrain. This takes a few seconds the first time.</div></div><div id="mtip" hidden></div>`;
   const cv = $("#map"), g = cv.getContext("2d"), tip = $("#mtip"), ps = places(), xs = ps.map(p => p.x), ys = ps.map(p => p.y), x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20, y0 = Math.min(...ys) - 20, y1 = Math.max(...ys) + 20;
   let W = 0, H = 0, k = 1, art = null, queued = false, last = 0, alt = false, hold = false, over = null, hot = null, busy = false, mix = M.mode === "biome" ? 1 : 0;
   const glow = new Map(), biomes = () => (M.mode === "biome") !== hold;
   const px = p => [(p.x - x0) * k * M.z + M.x, (y1 - p.y) * k * M.z + M.y];
   const reset = () => { M.z = 1; M.x = (W - (x1 - x0) * k) / 2; M.y = (H - (y1 - y0) * k) / 2; };
   const shown = p => M.show[p.type] || !!makesGoods(p);
-  const parties = () => S.w ? S.w.parties.filter(p => p.main || (M.show[p.kind] && !p.in) || p.sid === M.sel || p.sid === M.follow?.party) : [];
+  const parties = () => S.w && !M.then ? S.w.parties.filter(p => p.main || (M.show[p.kind] && !p.in) || p.sid === M.sel || p.sid === M.follow?.party) : [];
   const text = (t, x, y, fill) => { g.strokeText(t, x, y); g.fillStyle = fill; g.fillText(t, x, y); };
   const ring = (x, y, r, c) => { g.lineWidth = 5; g.strokeStyle = "#0009"; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.lineWidth = 2.5; g.strokeStyle = c; g.stroke(); };
   const arrow = (x, y, a, fill) => {
@@ -209,7 +210,7 @@ VIEWS.map = el => {
   /* Realm colours at the screen's own sharpness, each with a border of its own just inside its edge. */
   const veil = document.createElement("canvas"), v = veil.getContext("2d");
   const tint = (ax, ay, s) => {
-    const forts = S.w.settlements.filter(p => p.x != null && (p.type === "Town" || p.type === "Castle")), q = s / art.world, r = devicePixelRatio;
+    const forts = S.w.settlements.filter(p => p.x != null && (p.type === "Town" || p.type === "Castle")).map(p => M.then ? {...p, kingdom: then(p)?.[0] ?? null} : p), q = s / art.world, r = devicePixelRatio;
     if (veil.width !== cv.width || veil.height !== cv.height) { veil.width = cv.width; veil.height = cv.height; }
     v.setTransform(1, 0, 0, 1, 0, 0); v.globalCompositeOperation = "source-over"; v.clearRect(0, 0, veil.width, veil.height);
     v.setTransform(r * q, 0, 0, -r * q, r * ax, r * (ay + s)); v.lineJoin = "round";
@@ -233,16 +234,16 @@ VIEWS.map = el => {
   /* A town or castle as the game marks it: the owner's flag, and from closer by a name bar in the realm's colour. */
   const plate = p => {
     const [x, y] = px(p), town = p.type === "Town"; if (x < -160 || y < -60 || x > W + 160 || y > H + 60) return;
-    const near = M.z > (town ? 1.7 : 2.6), h = (town ? 30 : 23) * Math.min(1.35, .85 + M.z * .06), w = h * 72 / 92, tone = color(p), flag = M.flags?.get(clan(p.clan)?.sid);
+    const near = M.z > (town ? 1.7 : 2.6), h = (town ? 30 : 23) * Math.min(1.35, .85 + M.z * .06), w = h * 72 / 92, tone = color(p), flag = !M.then && M.flags?.get(clan(p.clan)?.sid), siege = p.besieged && !M.then;
     g.font = `600 ${town ? 14 : 12.5}px Segoe UI`;
     const tw = near ? g.measureText(p.name).width : 0, bar = near ? w + tw + 22 : w, left = x - bar / 2, top = near ? y - h - 9 : y - h / 2, bh = h * .7, by = top + h * .12;
     if (near) {
-      g.beginPath(); g.arc(x, y, town ? 4.5 : 3.5, 0, 7); g.lineWidth = 3.5; g.strokeStyle = p.besieged ? "#ff4a33" : "#14161a"; g.stroke(); g.lineWidth = 1.3; g.strokeStyle = "#fff"; g.stroke(); g.fillStyle = tone; g.fill();
+      g.beginPath(); g.arc(x, y, town ? 4.5 : 3.5, 0, 7); g.lineWidth = 3.5; g.strokeStyle = siege ? "#ff4a33" : "#14161a"; g.stroke(); g.lineWidth = 1.3; g.strokeStyle = "#fff"; g.stroke(); g.fillStyle = tone; g.fill();
       g.beginPath(); g.moveTo(left - 3, by); g.lineTo(left + bar - 6, by); g.lineTo(left + bar + 3, by + bh / 2); g.lineTo(left + bar - 6, by + bh); g.lineTo(left - 3, by + bh); g.closePath();
-      g.lineWidth = 3; g.strokeStyle = p.besieged ? "#ff4a33" : "#111318"; g.stroke(); g.fillStyle = tone; g.fill(); g.fillStyle = "#0000002e"; g.fill();
+      g.lineWidth = 3; g.strokeStyle = siege ? "#ff4a33" : "#111318"; g.stroke(); g.fillStyle = tone; g.fill(); g.fillStyle = "#0000002e"; g.fill();
     }
     g.beginPath(); g.moveTo(left, top); g.lineTo(left + w, top); g.lineTo(left + w, top + h * .86); g.lineTo(left + w / 2, top + h * 1.06); g.lineTo(left, top + h * .86); g.closePath();
-    g.lineWidth = 3; g.strokeStyle = p.besieged && !near ? "#ff4a33" : "#111318"; g.stroke(); g.fillStyle = tone; g.fill();
+    g.lineWidth = 3; g.strokeStyle = siege && !near ? "#ff4a33" : "#111318"; g.stroke(); g.fillStyle = tone; g.fill();
     if (flag?.complete && flag.naturalWidth) { g.save(); g.clip(); g.imageSmoothingQuality = "high"; g.drawImage(flag, left, top, w, h * 1.06); g.restore(); }
     g.lineWidth = 1; g.strokeStyle = "#ffffffb0"; g.stroke();
     if (near) { g.textAlign = "left"; g.textBaseline = "middle"; g.lineWidth = 3; g.strokeStyle = "#0009"; text(p.name, left + w + 7, by + bh / 2 + .5, "#fff"); g.textBaseline = "alphabetic"; g.textAlign = "center"; }
@@ -251,7 +252,7 @@ VIEWS.map = el => {
   const plated = p => M.plates && S.w && (p.type === "Town" || p.type === "Castle");
   const draw = () => {
     M.hits = [];
-    const f = followed();
+    const f = M.then ? null : followed();
     const pin = M.pin && (S.w && S.sid.settlements.get(M.pin) || S.by.settlements.get(M.pin));
     if (M.center && W) { M.center = false; if (pin) { M.x = W / 2 - (pin.x - x0) * k * M.z; M.y = H / 2 - (y1 - pin.y) * k * M.z; } }
     if (f?.pos && M.lock) { M.x = W / 2 - (f.pos.x - x0) * k * M.z; M.y = H / 2 - (y1 - f.pos.y) * k * M.z; }
@@ -261,7 +262,7 @@ VIEWS.map = el => {
       const [ax, ay] = px({x: 0, y: art.world}), s = art.world * k * M.z;
       g.imageSmoothingQuality = "high"; if (mix < 1) g.drawImage(art.look, ax, ay, s, s);
       if (mix > 0) { g.globalAlpha = mix; g.drawImage(art.biome, ax, ay, s, s); g.globalAlpha = 1; }
-      if (S.w && M.realms) { g.globalAlpha = 1 - .85 * mix * Math.min(1, [...glow.values()].reduce((a, b) => a + b, 0)); g.drawImage(tint(ax, ay, s), 0, 0, W, H); g.globalAlpha = 1; }   // realm colours step back while a biome is picked out
+      if (S.w && (M.realms || M.then)) { g.globalAlpha = 1 - .85 * mix * Math.min(1, [...glow.values()].reduce((a, b) => a + b, 0)); g.drawImage(tint(ax, ay, s), 0, 0, W, H); g.globalAlpha = 1; }   // realm colours step back while a biome is picked out
       for (const [kind, a] of glow) if (a * mix > 0) { g.globalAlpha = a * mix; g.drawImage(shade(art, kind), ax, ay, s, s); }
       g.globalAlpha = 1;
       // let the picture melt into the background where the game's terrain ends
@@ -277,7 +278,7 @@ VIEWS.map = el => {
       g.globalAlpha = M.goods && p.type === "Village" ? .3 : 1;
       const r = p.type === "Town" ? 6.5 : p.type === "Castle" ? 4.5 : 2.5;
       g.beginPath(); p.type === "Castle" ? g.rect(x - r, y - r, 2 * r, 2 * r) : g.arc(x, y, r, 0, 7);
-      g.lineWidth = p.type === "Village" ? 2 : 4; g.strokeStyle = p.besieged ? "#e0402c" : "#14161acc"; g.stroke();
+      g.lineWidth = p.type === "Village" ? 2 : 4; g.strokeStyle = p.besieged && !M.then ? "#e0402c" : "#14161acc"; g.stroke();
       if (p.type !== "Village") { g.lineWidth = 1.5; g.strokeStyle = "#fff"; g.stroke(); }
       g.fillStyle = color(p); g.fill();
     }
@@ -293,7 +294,8 @@ VIEWS.map = el => {
     g.textAlign = "center"; g.lineWidth = 3.5; g.strokeStyle = "#111318d9";
     for (const p of all) if (p !== pin && !plated(p) && shown(p) && (p.type === "Town" || (M.z > 1.8 && makesGoods(p)) || (p.type === "Castle" && M.z > 2.2) || M.z > 4)) { const [x, y] = px(p); if (!inside(x, y)) continue; g.font = p.type === "Town" ? "600 13px Segoe UI" : "12px Segoe UI"; text(p.name, x, y - 11, makesGoods(p) ? "#9dffb0" : p.type === "Town" ? "#fff" : "#dfe1e6"); }
     if (M.plates && S.w) { flags(); for (const p of all.filter(p => plated(p) && shown(p)).sort((a, b) => (a.type === "Town") - (b.type === "Town") || b.y - a.y)) plate(p); }
-    const me = S.w?.parties.find(p => p.main);
+    if (M.then) for (const p of all) if (M.then.changed.has(p.sid)) { const [x, y] = px(p); if (inside(x, y)) ring(x, y, 13, "#fff"); }
+    const me = !M.then && S.w?.parties.find(p => p.main);
     if (me) { const [x, y] = px(partyPos(me)); if (!me.in) arrow(x, y, partyAngle(me), "#ffc04d"); ring(x, y, 13, "#ffc04d"); g.font = "600 13px Segoe UI"; g.lineWidth = 3.5; g.strokeStyle = "#111318d9"; text("You", x, y + 29, "#ffc04d"); }
     if (pin) { const [x, y] = px(pin), q = Math.min(1, (performance.now() - (M.pinT || 0)) / 700); ring(x, y, 15 + 60 * (1 - q) ** 2, "#ffd23f"); g.font = "600 15px Segoe UI"; g.lineWidth = 4; g.strokeStyle = "#111318"; if (!plated(pin) || !M.show[pin.type]) text(pin.name, x, y - 23, "#ffd23f"); }
     if (f?.pos) {
@@ -319,7 +321,7 @@ VIEWS.map = el => {
   const kick = () => { if (!queued) { queued = true; requestAnimationFrame(tick); } };
   const bar = () => {
     const b = $("#mbar"), f = followed(); if (!b) return;
-    b.hidden = !M.follow; if (!M.follow) return;
+    b.hidden = !M.follow || !!M.then; if (b.hidden) return;
     const p = f?.pos?.party, h = f?.h, to = p && sett(p.target), at = p && sett(p.in);
     const what = !f ? "Not in this save" : !f.pos ? h?.dead ? "Dead" : "Whereabouts unknown" : f.pos.seen ? h.where : h?.state === "Prisoner" ? h.where : at ? `In ${at.name}` : p ? `${plural(p.troops, "troop")}${to ? `, heading to ${to.name}` : ", on the move"}` : h.where;
     b.innerHTML = `<b class="${h ? stateClass(h) : ""}">${esc(f?.name || "Following")}</b><span>${esc(what)}</span><small class="mute">${S.live ? "Live" : track ? "Waiting for the game: moves with each save, or every 3 seconds with the live link" : "Turn on Track game to see them move"}</small><span class="row">${M.lock ? "" : `<button data-b="lock">Center again</button>`}${h ? `<button data-b="info">Details</button>` : ""}<button data-b="stop">Stop following</button></span>`;
@@ -330,6 +332,33 @@ VIEWS.map = el => {
     const f = followed(), t = M.trail[M.trail.length - 1];
     if (f?.pos) { const q = f.pos.party || f.pos; if (!t || Math.hypot(t.x - q.x, t.y - q.y) > .05) M.trail = [...M.trail, {x: q.x, y: q.y}].slice(-200); }
     bar(); kick();
+  };
+  /* Going back in time: the towns and castles take the colours of whoever held them on that day. */
+  const line = $("#mline"); let play = 0; M.then = null;
+  const go = i => {
+    const h = HY.data, d = h.days[i], owner = (d, j) => realmAt(d.own[j], h.realms), was = h.days[i - 1], own = new Map(h.forts.map((s, j) => [s, owner(d, j)]));
+    const moved = was ? h.forts.map((s, j) => [s, owner(was, j), owner(d, j)]).filter(([, a, b]) => a?.[0] !== b?.[0]) : [];
+    M.then = {day: d.day, own, hue: new Map(h.realms.map(r => [r[0], r[2]])), changed: new Set(moved.map(m => m[0]))};
+    const gains = new Map(); for (const [s, , b] of moved) { const k = b?.[1] || "No kingdom"; gains.set(k, [...gains.get(k) || [], S.sid.settlements.get(s)?.name || s]); }
+    $("#mld").textContent = d.date; $("#mls").value = i;
+    $("#mlt").textContent = !was ? "The earliest day known" : `${plural(d.day - was.day, "day")} later: ` + ([...gains].map(([k, t]) => `${k} took ${t.slice(0, 3).join(", ")}${t.length > 3 ? ` and ${t.length - 3} more` : ""}`).join("; ") || "nothing changed hands");
+    $("#mlt").title = $("#mlt").textContent; hover(); kick();
+  };
+  const halt = () => { clearInterval(play); play = 0; if ($("#mlp")) $("#mlp").textContent = "Play"; };
+  const leave = () => { halt(); M.then = null; line.hidden = true; $("#mago").setAttribute("aria-pressed", "false"); bar(); kick(); };
+  const ages = M.ages = () => {
+    if (!cv.isConnected || line.hidden) return; const h = past(), n = h?.days.length;
+    if (!h || n < 2) { halt(); M.then = null; line.innerHTML = `<span>${h ? "Only one day is recorded so far. Every save adds one." : HY.error ? esc(HY.error) : "Reading your older saves…"}</span><button data-l="off">Close</button>`; return bar(); }
+    const at = M.then ? h.days.findIndex(d => d.day >= M.then.day) : n - 1;
+    line.innerHTML = `<button data-l="play" id="mlp">${play ? "Stop" : "Play"}</button><b id="mld"></b><input type="range" id="mls" min="0" max="${n - 1}" step="1" aria-label="Day"><span class="mute" id="mlt"></span><button data-l="off">Close</button>`;
+    go(at < 0 ? n - 1 : at); bar();
+  };
+  if ($("#mago")) $("#mago").onclick = () => { if (!line.hidden) return leave(); line.hidden = false; $("#mago").setAttribute("aria-pressed", "true"); ages(); };
+  line.oninput = e => { halt(); go(+e.target.value); };
+  line.onclick = e => {
+    const l = e.target.dataset.l; if (l === "off") return leave(); if (l !== "play") return; if (play) return halt();
+    const end = () => HY.data.days.length - 1; if (+$("#mls").value >= end()) go(0);
+    $("#mlp").textContent = "Stop"; play = setInterval(() => { if (!cv.isConnected) return clearInterval(play); const i = +$("#mls").value + 1; if (i > end()) return halt(); go(i); if (i === end()) halt(); }, Math.max(120, Math.min(1100, 30000 / end())));
   };
   const legend = () => { const l = $("#mleg"); $$("#mm a").forEach(a => a.classList.toggle("on", (a.dataset.m === "biome") === biomes())); l.hidden = !art || !biomes(); if (art) l.innerHTML = art.legend.map(([n, c, id]) => `<div class="${hot === id ? "on" : ""}"><span class="sw" style="background:${esc(c)}"></span>${esc(n)}</div>`).join(""); };
   const size = () => { if (!cv.isConnected) return; const old = k; W = cv.clientWidth; H = cv.clientHeight; if (!W || !H) return; const cx = M.w ? M.w / 2 : W / 2, cy = M.h ? M.h / 2 : H / 2; cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio; k = Math.min(W / (x1 - x0), H / (y1 - y0)); if (!M.fit) { reset(); M.fit = true; } else if (M.w) { const f = k / (M.k || old); M.x = W / 2 - (cx - M.x) * f; M.y = H / 2 - (cy - M.y) * f; } Object.assign(M, {w: W, h: H, k}); draw(); };
@@ -358,7 +387,7 @@ VIEWS.map = el => {
     const e = over, p = e && at(e), way = e && !p && span(e), land = e && alt ? ground(e) : null, was = hot;
     hot = land?.kind ?? null; if (hot !== was) { legend(); kick(); }
     cv.style.cursor = p ? "pointer" : "grab"; tip.hidden = !p && !way && !land; if (tip.hidden) return;
-    tip.innerHTML = way ? `${way.kind === "wood" ? "Wooden bridge" : "Stone bridge"}<br><small class="mute">Crosses between ${course(way.turn)}</small>` : !p ? `${esc(land.name)}<br><small class="mute">${esc(land.note)}</small>` : p.type == null ? `${esc(partyName(p))}<br><small class="mute">${num(p.troops)} troops</small>` : alt ? `${esc(p.name)}${about(p)}` : `${esc(p.name)}<br><small class="mute">${esc(p.type)}${S.w ? ", " + esc(clan(p.clan)?.name || "no owner") : ""}</small>${makesGoods(p) ? `<br><small>${esc(makesGoods(p).name)}, ${makesGoods(p).per_day} a day</small>` : ""}`;
+    tip.innerHTML = way ? `${way.kind === "wood" ? "Wooden bridge" : "Stone bridge"}<br><small class="mute">Crosses between ${course(way.turn)}</small>` : !p ? `${esc(land.name)}<br><small class="mute">${esc(land.note)}</small>` : p.type == null ? `${esc(partyName(p))}<br><small class="mute">${num(p.troops)} troops</small>` : alt ? `${esc(p.name)}${about(p)}` : `${esc(p.name)}<br><small class="mute">${esc(p.type)}${S.w ? ", " + esc(M.then ? then(p)?.[1] || "no kingdom" : clan(p.clan)?.name || "no owner") : ""}</small>${makesGoods(p) ? `<br><small>${esc(makesGoods(p).name)}, ${makesGoods(p).per_day} a day</small>` : ""}`;
     tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, e.clientX + 14) + "px"; tip.style.top = Math.min(innerHeight - tip.offsetHeight - 10, e.clientY + 14) + "px";
   };
   M.off?.abort(); M.off = new AbortController();

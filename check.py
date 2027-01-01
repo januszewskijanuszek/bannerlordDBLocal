@@ -109,8 +109,8 @@ def pages():
             js("window.__e=[];addEventListener('error',e=>__e.push(e.message));addEventListener('unhandledrejection',e=>__e.push(String(e.reason&&e.reason.message||e.reason)));const ce=console.error;console.error=(...a)=>{__e.push(a.map(String).join(' '));ce(...a)};0")
             if not until("typeof S!=='undefined'&&typeof VIEWS!=='undefined'&&typeof F3!=='undefined'&&!!S.st", 30):
                 return say(False, "Start", js("document.querySelector('#view').innerText") or "the app did not start")
-            until("!!S.w||$('#save').options.length<2", 15)
-            say(True, "Start", js("S.w?'opened '+$('#save').value:'no save to open'"))
+            opened = until("!!S.w||/^No saves/.test($('#save').options[0].text)", 25)
+            say(opened, "Start", js("S.w?'opened '+$('#save').value:'no save to open'") if opened else "the save did not open")
             js("PIC.rest=[];drawAhead=()=>{};0")
             routes = json.loads(js("JSON.stringify(Object.keys(VIEWS))"))
             if js("!!S.w"):

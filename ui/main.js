@@ -46,6 +46,7 @@ $("#back").onclick = goBack;
 document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
 for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
 function setWorld(w, same) {
+  if (!same) HY.data = null;
   forgetPictures(same && w.heroes); S.w = w; S.live = null; $("#switch").hidden = true;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
@@ -116,6 +117,7 @@ window.onPush = (ev, d) => {
   if (!S.w) return;
   if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
+  if (ev === "day") { HY.stale = true; past(); }
   if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
   if (ev === "other") {
     if (!d) return status("The game is running a new campaign. Save it once in the game to follow it here", true);

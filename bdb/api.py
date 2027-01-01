@@ -10,6 +10,7 @@ from . import health, livelink, paths
 from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
+from .history import History, made
 from .mapart import MapArt
 from .optimizer import optimize
 from .pictures import UNDYED, Pictures
@@ -23,6 +24,9 @@ COMMUNITY = "https://bannerlorddb.com/api/community/posts"
 class Backend:
     def __init__(self):
         self.store = Store(paths.USERDATA)
+        self.past = History(paths.USERDATA / "history")
+        self._past_lock = threading.Lock()
+        self._since = self._day = None   # when tracking began, and the last day it wrote down
         self.push = lambda event, data: None
         self.engine = self.static = self.schema = self.world = None
         self.save_path = None
@@ -206,6 +210,37 @@ class Backend:
             return {"file": p.name, **w.tables()}
 
     @staticmethod
+    def _save_key(name, meta, stamp):
+        at = made(meta, stamp / 1e9)
+        return "%s|%d" % (name, at), at
+
+    def history(self):
+        """The days that led to the open save. The first time, the campaign's older saves are read for it: about a second each."""
+        with self._past_lock:
+            w, p, stamp = self._w(), self.save_path, self._stamp
+            game, (key, at) = w.s.meta.get("UniqueGameId"), self._save_key(p.name, w.s.meta, stamp)
+            todo, have, known = [], {key}, self.past.known(game)
+            for f in paths.saves_dir().glob("*.sav"):
+                try:
+                    meta = read_metadata(f)
+                    if meta.get("UniqueGameId") != game:
+                        continue
+                    k, t = self._save_key(f.name, meta, f.stat().st_mtime_ns)
+                except (OSError, SaveError, ValueError):
+                    continue
+                have.add(k)
+                if k not in known and k != key and t <= at:
+                    todo.append((t, k, f))
+            for t, k, f in sorted(todo, key=lambda r: r[0]):
+                try:
+                    self.past.add(game, World(f, self.schema, self.static), k, t, have)
+                except Exception:   # one bad file must not take the rest of the history with it
+                    self.past.skip(game, k)
+            if key not in known or key not in self.past.known(game):
+                self.past.add(game, w, key, at, have)
+            return self.past.view(game, key, self._since if self.tracking else None)
+
+    @staticmethod
     def _real_names(w):
         """Settlements added by mods have no name in the save; the live link knows it, even from an earlier session."""
         try:
@@ -278,6 +313,7 @@ class Backend:
         self._live_stamp = self._told = None
         self._heard = time.time()
         self._trouble = self._followed = None
+        self._since, self._day = time.time(), None
         return {"on": self.tracking, "live": livelink.installed(self.game)}
 
     def install_live(self, on):
@@ -363,6 +399,10 @@ class Backend:
         if d.get("game") == self._game():
             self._told = None
             self.push("live", d)
+            if int(d["days"]) != self._day:
+                self._day = int(d["days"])
+                self.past.add_live(d["game"], d, self.world.clans[self.world.summary()["clan"]]["sid"])
+                self.push("day", {})
         elif d.get("game"):
             self._other(d["game"])
 
@@ -378,6 +418,6 @@ class Backend:
             self.push("other", s and {k: s[k] for k in ("file", "character", "day")})
 
 
-API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
+API = ("static_data", "saves", "open_save", "history", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
        "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")
