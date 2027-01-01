@@ -136,3 +136,6 @@ td .it{margin:-5px 0}.sizing{cursor:ew-resize;user-select:none}.row>span>a>.it,.
 
 /* smithy */
 .heed{color:#e0b04a;margin:8px 0 0}
+
+/* trade */
+.way{display:block;white-space:normal}.leg{margin-bottom:14px}.leg h2{margin:0}.leg h2 small{font-weight:400;margin-left:8px}.leg p{margin:10px 0 0}

@@ -1,5 +1,6 @@
 """Everything the interface can ask for. Each public name in API is one call."""
 import json
+import struct
 import threading
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from .mapart import MapArt
 from .notify import Notifier, to_front
 from .optimizer import optimize
 from .smithy import EASIEST, Smithy
+from .trade import Planner, roads
 from .pictures import UNDYED, Pictures
 from .save import SaveError, read_metadata
 from .store import Store
@@ -39,6 +41,7 @@ class Backend:
         self._world_lock = threading.Lock()
         self._map_lock = threading.Lock()
         self._search = 0
+        self._roads = None
         self.tracking = False
         self._trouble = self._followed = self._live_game = None
         self._stop = threading.Event()
@@ -373,6 +376,17 @@ class Backend:
         mine = self._search
         return self._smithy().make(smith, stash, above, lambda: self._search != mine)
 
+    def trade_routes(self, stops=None, per="day", gold=None, speed=None):
+        self._search += 1
+        mine = self._search
+        if self._roads is None:
+            f = self.game / "Modules/SandBox/ModuleData/DistanceCaches/settlements_distance_cache_Default.bin"
+            try:
+                self._roads = roads(f)
+            except (OSError, ValueError, IndexError, struct.error):    # another game version: straight lines have to do
+                self._roads = {}
+        return Planner(self._w(), self.static, self.engine.perk_bonus, self._roads, speed, gold).plan(stops, per, lambda: self._search != mine)
+
     def cancel_optimize(self):
         self._search += 1
 
@@ -515,5 +529,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "history", "gold", "gold_settings", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "smithy", "makeable", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
+       "cancel_optimize", "smithy", "makeable", "trade_routes", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")

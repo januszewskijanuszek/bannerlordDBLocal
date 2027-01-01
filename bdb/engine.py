@@ -398,6 +398,7 @@ class Engine:
                          armor=a.HeadArmor + a.BodyArmor + a.LegArmor + a.ArmArmor)
             if h:
                 r.update(speed=h.Speed, maneuver=h.Maneuver, charge=h.ChargeDamage, hp=h.HitPoints + h.HitPointBonus)
+                r.update(carries=bool(h.IsPackAnimal), ridden=bool(h.IsMount))
             if i.Weapons is not None and i.Weapons.Count:
                 r["usages"] = [self._usage(w) for w in i.Weapons]
                 w = i.PrimaryWeapon
@@ -514,6 +515,12 @@ class Engine:
                 self._cats = {c.StringId: c for c in self._list(self.C.ItemCategory)}
             return [self._price.GetBasePriceFactor(self._cats[c], v, s, d, False, 0) if c in self._cats else None
                     for c, v, s, d in rows]
+
+    def perk_bonus(self, id):
+        """The numbers behind a perk: its first and second effect."""
+        if not hasattr(self, "_perks"):
+            self._perks = {p.StringId: (p.PrimaryBonus, p.SecondaryBonus) for p in self._list(self.CS.CharacterDevelopment.PerkObject)}
+        return self._perks.get(id, (0.0, 0.0))
 
     def sell_ratios(self):
         """{item id: what a town pays, as a share of its market price} without a party's perks."""

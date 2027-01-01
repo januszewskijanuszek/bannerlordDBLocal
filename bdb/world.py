@@ -262,6 +262,7 @@ class World:
     def _read_settlements(self, setts, prices):
         s = self.s
         rows, where = [], []
+        self.trade = {}            # town -> category -> what the price follows from: value in store, supply, demand
         extra = 0
         for o in setts:
             comp = s.obj(o.get("SettlementComponent"))
@@ -293,11 +294,12 @@ class World:
                     self.clans[r["clan"]]["fiefs"] += 1
                 if kind == "Town":
                     md = s.obj(comp.get("_marketData"))
-                    r["market"] = {}
+                    r["market"], self.trade[o.id] = {}, {}
                     for k, v in s.items(md.get("_itemDict")) if md else ():
                         cat = self._sid(k)
                         rows.append((cat, v.get("InStoreValue") or 0, v.get("Supply") or 0, v.get("Demand") or 0))
                         where.append((r, cat, v.get("InStore") or 0))
+                        self.trade[o.id][cat] = rows[-1][1:]
             elif kind == "Village":
                 r.update(hearth=round(comp.get("Hearth") or 0), state=comp.get("_villageState") or "Normal",
                          bound=self._oid(comp.get("_bound")), village_type=st["village_type"] if st else None)
@@ -672,6 +674,13 @@ class World:
             r = self.item(e.get("EquipmentElement")) if e and e.get("_amount") else None
             if r:
                 out.append(dict(r, count=e["_amount"]))
+        return out
+
+    def stock(self, town):
+        """{item id: how many a town has for sale}"""
+        out = {}
+        for r in self._bag((self.s.obj(self.s.obj(town).get("Party")) or {}).get("ItemRoster")):
+            out[r["id"]] = out.get(r["id"], 0) + r["count"]
         return out
 
     def smithy(self):
