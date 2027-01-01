@@ -32,6 +32,7 @@ class Backend:
         self._map_lock = threading.Lock()
         self._search = 0
         self.tracking = False
+        self._trouble = self._followed = self._live_game = None
         self._stop = threading.Event()
         self._version = ""
 
@@ -248,6 +249,7 @@ class Backend:
         self.tracking = bool(on)
         self._live_stamp = self._told = None
         self._heard = time.time()
+        self._trouble = self._followed = None
         return {"on": self.tracking, "live": livelink.installed(self.game)}
 
     def install_live(self, on):
@@ -256,6 +258,32 @@ class Backend:
         else:
             livelink.uninstall(self.game)
         return {"installed": livelink.installed(self.game), "outdated": livelink.outdated(self.game)}
+
+    def track_info(self):
+        """Everything that decides whether tracking works, for the status panel. Ages are in seconds."""
+        self.ready.wait()
+        now, live = time.time(), paths.live_file()
+
+        def age(f):
+            try:
+                return max(0, round(now - f.stat().st_mtime))
+            except OSError:
+                return None
+        values, broke = age(live), age(live.with_name("error.txt"))
+        built = age(livelink.target(self.game) / "bin/Win64_Shipping_Client" / (livelink.NAME + ".dll"))
+        fault = None
+        if broke is not None and (values is None or broke < values) and (built is None or broke < built):  # no values and no update came after it
+            try:
+                fault = {"age": broke, "text": (live.with_name("error.txt").read_text("utf-8", "replace").splitlines() or [""])[0][:200]}
+            except OSError:
+                pass
+        t = self._trouble
+        return {"on": self.tracking, "open": self.world is not None, "game": livelink.game_state(),
+                "installed": livelink.installed(self.game), "outdated": livelink.outdated(self.game), "ticked": livelink.ticked(),
+                "values": values, "fault": fault, "same": self.world is not None and self._live_game == self._game(),
+                "save": self.save_path and {"file": self.save_path.name, "age": age(self.save_path)},
+                "followed": self._followed and round(now - self._followed),
+                "trouble": t and {"age": round(now - t["at"]), "text": t["text"][:200]}}
 
     def _watch(self):
         """While tracking: follow new saves of the open campaign, and the live link if it is running."""
@@ -284,7 +312,9 @@ class Backend:
                     self._other(game)
                     continue
                 self.push("world", self.open_save(newest.name))
+                self._trouble, self._followed = None, time.time()
             except (OSError, ValueError, SaveError) as e:
+                self._trouble = {"at": time.time(), "text": str(e)}
                 self.push("track_error", str(e))
 
     def _poll_live(self):
@@ -301,6 +331,7 @@ class Backend:
             return
         self._live_stamp = st.st_mtime_ns
         d = json.loads(p.read_text("utf-8"))
+        self._live_game = d.get("game")
         if d.get("game") == self._game():
             self._told = None
             self.push("live", d)
@@ -320,5 +351,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings", "menu_settings",
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings",
        "pictures", "picture_model", "picture_save", "drawer_settings", "forge_settings")

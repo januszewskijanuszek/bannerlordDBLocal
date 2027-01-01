@@ -20,8 +20,11 @@ input[type=number]{width:78px}
 #top{grid-area:top;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line);position:relative}
 .savepick{display:flex;align-items:center;gap:8px;color:var(--mute)}.savepick select{color:var(--text);width:310px}
 #status{color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#find{width:250px}
-#track b{font-weight:500}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5c616c;margin-right:8px}
-#track[aria-pressed=true]{border-color:var(--good)}#track[aria-pressed=true] .dot{background:var(--good)}#track.live .dot{box-shadow:0 0 0 4px #7fb98a40}
+#track b{font-weight:500}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5c616c}
+#tracker{display:flex}#track{border-radius:6px 0 0 6px}#tinfo{border-radius:0 6px 6px 0;margin-left:-1px;padding:6px 12px}#tracker:has(#track[aria-pressed=true]) button{border-color:var(--accent)}#tracker:has(#track[aria-pressed=true]) .dot{background:var(--accent)}
+#tracker:has(#track.live) button{border-color:var(--good)!important}#tracker:has(#track.live) .dot{background:var(--good)!important;box-shadow:0 0 0 4px #7fb98a40}
+#tpanel{position:absolute;top:50px;width:380px;background:var(--raise);border:1px solid var(--line);border-radius:var(--r);z-index:30;box-shadow:0 12px 40px #0008;padding:14px 16px}#tpanel h2{margin-bottom:4px}
+.amber{color:var(--accent)}#tpanel dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0;font-size:13px}#tpanel dt{color:var(--mute)}#tpanel dd{margin:0;text-align:right;overflow-wrap:anywhere}#tpanel .row{margin-top:12px}
 #found{position:absolute;right:20px;top:50px;width:380px;max-height:60vh;overflow:auto;background:var(--raise);border:1px solid var(--line);border-radius:var(--r);z-index:30;box-shadow:0 12px 40px #0008;padding:6px}
 #found a{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:5px;color:var(--text)}#found a:hover,#found a.on{background:var(--line);text-decoration:none}#found small{color:var(--mute)}
 #view{grid-area:view;overflow:auto;padding:20px 24px 40px;min-width:0}

@@ -1,9 +1,12 @@
 """Builds and installs the optional in-game module that reports live values."""
+import ctypes
 import os
 import shutil
 import subprocess
 import tempfile
+from ctypes import wintypes
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from . import paths
 
@@ -23,6 +26,42 @@ def outdated(game):
     """True when the copy in the game folder is older than the one this app would install."""
     f = target(game) / "SubModule.xml"
     return f.exists() and f.read_bytes() != (paths.APP / "mod" / "SubModule.xml").read_bytes()
+
+
+def ticked():
+    """Whether the game launcher starts the module; None when that cannot be told."""
+    f = paths.documents() / "Mount and Blade II Bannerlord" / "Configs" / "LauncherData.xml"
+    try:
+        for m in ET.parse(f).getroot().iter("UserModData"):
+            if m.findtext("Id") == NAME:
+                return (m.findtext("IsSelected") or "").strip().lower() == "true"
+    except (OSError, ET.ParseError):
+        return None
+    return False
+
+
+class _Process(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_void_p), ("module", wintypes.DWORD),
+                ("threads", wintypes.DWORD), ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD), ("name", wintypes.WCHAR * 260)]
+
+
+def game_state():
+    """"running", "launcher" or "closed". The game runs inside its launcher's process, but only the game keeps an engine log."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Process)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    shot, e, pids = k.CreateToolhelp32Snapshot(2, 0), _Process(), []
+    e.size = ctypes.sizeof(e)
+    more = k.Process32FirstW(shot, ctypes.byref(e))
+    while more:
+        if e.name.lower().startswith(("bannerlord", "taleworlds.mountandblade")):
+            pids.append(e.pid)
+        more = k.Process32NextW(shot, ctypes.byref(e))
+    k.CloseHandle(shot)
+    logs = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Mount and Blade II Bannerlord" / "logs"
+    return "running" if any((logs / ("rgl_log_%d.txt" % p)).exists() for p in pids) else "launcher" if pids else "closed"
 
 
 def build(game, out_dir):

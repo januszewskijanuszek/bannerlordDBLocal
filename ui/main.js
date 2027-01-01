@@ -126,7 +126,7 @@ $("#find").onkeydown = e => {
   if (/Arrow(Up|Down)/.test(e.key) && all.length) { e.preventDefault(); all[i]?.classList.remove("on"); const n = all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]; n.classList.add("on"); n.scrollIntoView({block: "nearest"}); }
 };
 document.addEventListener("click", e => { if (!e.target.closest("#find")) $("#found").hidden = true; });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#found").hidden) $("#found").hidden = true; else if (!$("dialog")) closeDrawer(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#find").select(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#found").hidden) $("#found").hidden = true; else if (!$("#tpanel").hidden) showTrack(false); else if (!$("dialog")) closeDrawer(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#find").select(); } });
 $("#dclose").onclick = closeDrawer;
 $("#dback").onclick = drawerBack;
 $("#save").onchange = e => openSave(e.target.value);
@@ -136,8 +136,45 @@ async function setTrack(on) {
   const r = await call("track", {on}); track = on;
   $("#track").setAttribute("aria-pressed", track); $("#track").classList.remove("live");
   status(track ? r.live ? "Following new saves and the live link" : "Following new saves of this campaign" : S.w.summary.date);
+  if (!$("#tpanel").hidden) drawTrack();
   if (location.hash === "#/map") M.update?.();
 }
+/* The status panel: one sentence on whether tracking works and why not, then the facts behind it. */
+const ago = s => s == null ? "never" : s < 5 ? "just now" : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+function trackVerdict(i) {
+  const fresh = i.values != null && i.values < 20;
+  if (!i.open) return ["", "No save is open", "Pick the save you want to follow."];
+  if (!i.on) return ["", "Tracking is off", i.game === "running" ? "The game is running. Press Track game to follow it." : "Press Track game to follow your campaign."];
+  if (fresh && i.same) return ["good", "Tracking works", "Live values arrive every few seconds."];
+  if (fresh) return ["warn", "The game is running another campaign", "Open a save of that campaign to follow it. A new campaign has to be saved once first."];
+  if (i.game === "closed") return ["warn", "Waiting for the game", "Bannerlord is closed. New saves and live values are picked up once you play."];
+  if (i.game === "launcher") return ["warn", "Waiting for the game", i.installed && i.ticked === false ? "Tick Calradia Companion Live Link in the launcher before you press Play." : "The launcher is open, but the game has not started yet."];
+  if (!i.installed) return ["warn", "Following saves only", "For live values, install the live link on the overview page."];
+  if (i.ticked === false) return ["bad", "The live link is switched off", "Close the game, tick Calradia Companion Live Link in the launcher and start again. New saves are still followed."];
+  if (i.outdated) return ["bad", "The live link is out of date", "Close the game and update the link on the overview page. New saves are still followed."];
+  if (i.fault) return ["bad", "The live link ran into a problem", "It tries again by itself within a minute. If nothing changes, restart the game. New saves are still followed."];
+  return ["warn", "No live values right now", "Normal in the main menu and while a save loads. If you are on the map, restart the game. New saves are still followed."];
+}
+let panelT;
+async function drawTrack() {
+  const box = $("#tpanel"), i = await call("track_info"); if (box.hidden) return;
+  const [tone, title, text] = trackVerdict(i), row = (name, value, tone = "") => `<dt>${name}</dt><dd class="${tone}">${value}</dd>`;
+  const html = `<h2 class="${tone === "warn" ? "amber" : tone}">${title}</h2><p class="mute">${text}</p><dl>` +
+    row("Game", {running: "Running", launcher: "Only the launcher", closed: "Closed"}[i.game], i.game === "running" ? "good" : "") +
+    row("Live link", !i.installed ? "Not installed" : i.outdated ? "Out of date" : i.ticked === false ? "Installed, not ticked in the launcher" : "Installed and up to date", i.installed && !i.outdated && i.ticked !== false ? "good" : "bad") +
+    row("Last live values", ago(i.values), i.values != null && i.values < 20 ? "good" : "") +
+    (i.save ? row("Open save", `${esc(i.save.file.replace(/\.sav$/, ""))}, saved ${ago(i.save.age)}`) : "") +
+    (i.followed != null ? row("Last new save loaded", ago(i.followed)) : "") +
+    row("Last problem", i.trouble ? `Save not readable, ${ago(i.trouble.age)}:<br>${esc(i.trouble.text)}` : i.fault ? `Live link, ${ago(i.fault.age)}:<br>${esc(i.fault.text)}` : "None", i.trouble || i.fault ? "bad" : "") +
+    `</dl>${!i.installed || i.outdated ? `<div class="row"><button id="tfix">Go to the live link</button></div>` : ""}`;
+  if (box._html !== html) { box.innerHTML = box._html = html; if ($("#tfix")) $("#tfix").onclick = () => { showTrack(false); location.hash = "#/home"; setTimeout(() => $("#ll")?.scrollIntoView({block: "center"}), 100); }; }
+}
+function showTrack(on) {
+  const box = $("#tpanel"); clearInterval(panelT); box.hidden = !on; $("#tinfo").setAttribute("aria-expanded", on);
+  if (on) { box._html = null; box.innerHTML = `<p class="mute">Checking…</p>`; box.style.left = $("#tracker").offsetLeft + "px"; drawTrack(); panelT = setInterval(drawTrack, 2000); }
+}
+$("#tinfo").onclick = () => showTrack($("#tpanel").hidden);
+document.addEventListener("click", e => { if (!$("#tpanel").hidden && !e.target.closest("#tpanel, #tracker") && e.target.isConnected) showTrack(false); });
 window.addEventListener("hashchange", () => { markView(); closeDrawer(); route(); });
 async function start() {
   try {

@@ -13,7 +13,8 @@
   <button id="back" title="Back (Alt+Left)" aria-label="Back to the previous view" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg></button>
   <label class="savepick"><span>Save</span><select id="save" aria-label="Save file"><option value="">Loading…</option></select></label>
   <button id="reload" title="Read this save again">Refresh</button>
-  <button id="track" aria-pressed="false" title="Follow the game: new saves load by themselves"><i class="dot"></i><b>Track game</b></button>
+  <div id="tracker"><button id="track" aria-pressed="false" title="Follow the game: new saves load by themselves"><b>Track game</b></button><button id="tinfo" aria-expanded="false" aria-controls="tpanel" title="Tracking status" aria-label="Tracking status"><i class="dot"></i></button></div>
+  <section id="tpanel" hidden aria-label="Tracking status"></section>
   <span id="status" role="status"></span>
   <input id="find" type="search" placeholder="Search everything (Ctrl+K)" aria-label="Search everything">
   <div id="found" hidden></div>
