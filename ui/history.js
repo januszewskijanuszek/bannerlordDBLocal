@@ -38,14 +38,14 @@ function scale(vs) {
   return {lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step};
 }
 /* Places are in percent of the plot, so it can be any size. */
-function plot(ps, s) {
-  const a = ps[0].d.day, b = ps[ps.length - 1].d.day, x = p => b === a ? 50 : (p.d.day - a) / (b - a) * 100, y = p => 100 - (p.v - s.lo) / (s.hi - s.lo) * 100;
+function plot(ps, s, a = ps[0].d.day, b = ps[ps.length - 1].d.day) {
+  const x = p => b === a ? 50 : (p.d.day - a) / (b - a) * 100, y = p => 100 - (p.v - s.lo) / (s.hi - s.lo) * 100;
   return {at: ps.map(p => [x(p), y(p)]), svg: `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${ps.map(p => `${x(p).toFixed(2)} ${y(p).toFixed(2)}`).join("L")}"/></svg>`};
 }
 const short = v => Math.abs(v) >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e4 ? `${+(v / 1e3).toFixed(1)}K` : num(v);
 
 /* ---- Cards of the overview ---- */
-const lastRow = r => { const [kind, sid, name] = r.who, id = S.sid[kind === "hero" ? "heroes" : kind + "s"].get(sid)?.id; return `<p><i class="dot ${r.tone}"></i>${id == null ? esc(name) : link(kind, id, name)} ${esc(r.text)}</p>`; };
+const lastRow = r => { const [kind, sid, name] = r.who, id = S.sid[kind === "hero" ? "heroes" : kind + "s"].get(sid)?.id; return `<p><i class="tone ${r.tone}"></i>${id == null ? esc(name) : link(kind, id, name)} ${esc(r.text)}</p>`; };
 function lastCard() {
   const h = past(); if (!h) return pastWait();
   const l = h.last; if (!l) return `<p class="mute">This is the earliest save of this campaign the app knows. Changes appear here after your next save.</p>`;
@@ -70,7 +70,7 @@ VIEWS["chronicle/trends"] = el => {
   el.innerHTML += `<div class="row trbar"><span>${[[21, "Last 21 days"], [84, "Last year"], [0, "Everything"]].map(([n, t]) => `<button class="chip ${HY.days === n ? "on" : ""}" aria-pressed="${HY.days === n}" data-days="${n}">${t}</button>`).join("")}</span>${fiefs.length > 1 ? `<select id="trf" aria-label="Fief">${options(fiefs, HY.fief, "All my fiefs, average")}</select>` : ""}<span class="mute" id="trd"></span><button id="trt">${HY.table ? "Show charts" : "Show as table"}</button></div>
     ${HY.table ? `<div id="tra"></div>` : days.length < 2 ? `<div class="empty">${h.days.length < 2 ? "One day is recorded so far." : "Only one day falls in this period."}<br>Every save adds a day, and so does every day while tracking with the live link.</div>` : `<div class="trends">${sets.map(([k, p]) => {
       const s = scale(p.map(q => q.v)), g = plot(p, s), lines = []; for (let v = s.lo; v <= s.hi + s.step / 2; v += s.step) lines.push(v);
-      return `<figure class="card" data-line="${k}"><figcaption><span>${LINES[k][0]}</span><b class="big">${num(p[p.length - 1].v)}</b><small>${diff(p[0].v, p[p.length - 1].v)}</small></figcaption><div class="plot">${lines.map(v => `<i class="gl" style="bottom:${(v - s.lo) / (s.hi - s.lo) * 100}%"><small>${short(v)}</small></i>`).join("")}<div class="line">${g.svg}${p.length <= 40 ? g.at.map(([x, y]) => `<i class="pt" style="left:${x}%;top:${y}%"></i>`).join("") : ""}<i class="cur" hidden></i><i class="pt now" hidden></i></div></div><div class="row sp mute"><small>${esc(p[0].d.date)}</small><small>${p.length > 1 ? esc(p[p.length - 1].d.date) : ""}</small></div></figure>`; }).join("")}</div>`}`;
+      return `<figure class="card" data-line="${k}"><figcaption><span>${LINES[k][0]}</span><b class="big">${num(p[p.length - 1].v)}</b><small>${diff(p[0].v, p[p.length - 1].v)}</small></figcaption><div class="chart">${lines.map(v => `<i class="gl" style="bottom:${(v - s.lo) / (s.hi - s.lo) * 100}%"><small>${short(v)}</small></i>`).join("")}<div class="line">${g.svg}${p.length <= 40 ? g.at.map(([x, y]) => `<i class="pt" style="left:${x}%;top:${y}%"></i>`).join("") : ""}<i class="cur" hidden></i><i class="pt now" hidden></i></div></div><div class="row sp mute"><small>${esc(p[0].d.date)}</small><small>${p.length > 1 ? esc(p[p.length - 1].d.date) : ""}</small></div></figure>`; }).join("")}</div>`}`;
   if (HY.table) table($("#tra"), "trends", {rows: days, sort: "day", search: d => d.date, cols: [{k: "day", t: "Date", r: 0, v: d => -d.day, h: d => esc(d.date)}, ...sets.map(([k]) => ({k, t: LINES[k][0], r: 1, v: d => LINES[k][1](d, h)})), {k: "live", t: "From", v: d => d.live ? "Live link" : "Save"}]});
   el.onclick = e => { const d = e.target.dataset.days; if (d != null) HY.days = +d; else if (e.target.id === "trt") HY.table = !HY.table; else return; renew(); };
   if ($("#trf", el)) $("#trf", el).onchange = e => { HY.fief = e.target.value; renew(); };

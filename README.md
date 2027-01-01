@@ -7,6 +7,7 @@ Desktop companion for Mount & Blade II: Bannerlord. Start it with `Calradia Comp
 - The map is drawn once from the game's own terrain (heights, biomes, trees) and cached in `userdata/map`.
 - History is kept per campaign in `userdata/history`: one entry per in-game day, from the saves and from the live link while tracking.
 - While tracking, Windows notifications tell what needs attention. Choose which ones on the overview, under "Choose notifications".
+- The live link writes down every payment you make or receive in `Documents/Mount and Blade II Bannerlord/CalradiaCompanion/gold`, one file per campaign. Economy > Gold reads it.
 - Item icons and portraits are drawn once from the game's own 3D models and kept in `userdata/pictures`.
 - Politics shows war exhaustion, non-aggression pacts and plots only when the save uses the Diplomacy mod.
 - Your designs, builds, loadouts, armies and policy sets are stored in `userdata/`.

@@ -19,11 +19,11 @@ namespace CalradiaLive
     public class SubModule : MBSubModuleBase
     {
         private const float Interval = 3f;
-        private float _wait;
+        private float _wait, _look;
         private int _fails;
         private static int _count;
 
-        private static string Folder
+        internal static string Folder
         {
             get
             {
@@ -36,6 +36,12 @@ namespace CalradiaLive
         {
             base.OnApplicationTick(dt);
             _wait += dt;
+            _look += dt;
+            if (_look > 0.5f)
+            {
+                _look = 0f;
+                try { if (Ready()) Gold.Tick(); } catch (Exception) { }
+            }
             if (_wait < Interval) return;
             _wait = 0f;
             try
@@ -71,12 +77,12 @@ namespace CalradiaLive
             if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
         }
 
-        private static string N(double v)
+        internal static string N(double v)
         {
             return double.IsNaN(v) || double.IsInfinity(v) ? "0" : Math.Round(v, 2).ToString(CultureInfo.InvariantCulture);
         }
 
-        private static string Q(string s)
+        internal static string Q(string s)
         {
             if (s == null) return "null";
             StringBuilder b = new StringBuilder("\"");

@@ -30,7 +30,9 @@ def code():
     wrong = []
     for f in [*ROOT.glob("*.py"), *ROOT.glob("bdb/*.py")]:
         try:
-            ast.parse(f.read_text("utf-8"))
+            for c in ast.parse(f.read_text("utf-8")).body:
+                names = [m.name for m in getattr(c, "body", ()) if isinstance(c, ast.ClassDef) and isinstance(m, ast.FunctionDef)]
+                wrong += ["%s has two functions named %s" % (c.name, n) for n in sorted({n for n in names if names.count(n) > 1})]
         except SyntaxError as e:
             wrong.append("%s line %s: %s" % (f.name, e.lineno, e.msg))
     seen = {}
@@ -43,6 +45,12 @@ def code():
             r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
             if r.returncode:
                 wrong.append(f.name + ": " + next((x for x in r.stderr.splitlines() if "Error" in x), "syntax error"))
+    looks = {}
+    for i, part in enumerate(re.split(r"^/\* .*? \*/", (ROOT / "ui/style.css").read_text("utf-8"), flags=re.M)):   # each feature has its own part
+        for n in set(re.findall(r"(?:^|\})\.([\w-]+)(?=\{)", part, re.M)):
+            if n in looks:
+                wrong.append("the style .%s is set by two features" % n)
+            looks[n] = i
     say(not wrong, "Code", "; ".join(wrong) or "no syntax errors or name clashes")
 
 

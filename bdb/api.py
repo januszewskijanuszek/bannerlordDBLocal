@@ -6,7 +6,7 @@ from pathlib import Path
 
 import requests
 
-from . import alerts, health, livelink, paths
+from . import alerts, gold, health, livelink, paths
 from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
@@ -17,7 +17,7 @@ from .optimizer import optimize
 from .pictures import UNDYED, Pictures
 from .save import SaveError, read_metadata
 from .store import Store
-from .world import World
+from .world import TICKS_PER_DAY, World
 
 COMMUNITY = "https://bannerlorddb.com/api/community/posts"
 
@@ -41,6 +41,8 @@ class Backend:
         self.tracking = False
         self._trouble = self._followed = self._live_game = None
         self._stop = threading.Event()
+        self._heard = None
+        self._paid = 0   # size of the gold record when the page last heard of it
         self._version = ""
 
     # --- start-up ----------------------------------------------------------
@@ -234,6 +236,30 @@ class Backend:
                 title, text = "%d things happened" % len(rows), "\n".join(lines[:3] + (["and %d more" % (len(rows) - 3)] if len(rows) > 3 else []))
             self._notes.show(title, text, urgent, urgent and have["sound"])
         return changed
+
+    # --- gold ------------------------------------------------------------------
+    def _gold_file(self):
+        return paths.live_file().parent / "gold" / ("".join(c for c in self._game() if c.isalnum()) + ".jsonl")
+
+    def gold(self):
+        """Income and spending of the open campaign, up to the open save, or up to now while tracking its game."""
+        days = self.history()["days"]
+        w, p = self._w(), self._gold_file()
+        live = self.tracking and self._live_game == self._game() and self._heard and time.time() - self._heard < 30
+        m = w.summary()
+        v = gold.view(p, {s["sid"]: s["name"] for s in w.settlements.values()} | {s["id"]: s["name"] for s in self.static["workshops"]},
+                      None if live else w.now / TICKS_PER_DAY, None if live else m["gold"], [(d["day"], d["gold"]) for d in days if not d["live"]])
+        return {**v, "groups": gold.GROUPS, "show": self._gold_choice(), "live": bool(live)}
+
+    def _gold_choice(self):
+        have = self.store.settings().get("gold", {})
+        return {k: v for k, v in have.items() if k in gold.KEYS and v in gold.SHOWN}
+
+    def gold_settings(self, value):
+        """How each kind of income and spending is shown: its own slice, in its group, in Other, or not at all."""
+        if not isinstance(value, dict) or not all(k in gold.KEYS and v in gold.SHOWN for k, v in value.items()):
+            raise ValueError("Not gold settings")
+        self.store.settings({"gold": value})
 
     def _clicked(self):
         to_front("Calradia Companion")
@@ -448,6 +474,11 @@ class Backend:
             if self._attend(alerts.from_live(d, self.alerts.now[1], self._shops()), not self._fresh):
                 self.push("alerts", self.alerts.view())
             self._fresh = False
+            f = self._gold_file()
+            size = f.stat().st_size if f.exists() else 0
+            if size != self._paid:
+                self._paid = size
+                self.push("gold", {})
             if int(d["days"]) != self._day:
                 self._day = int(d["days"])
                 self.past.add_live(d["game"], d, self.world.clans[self.world.summary()["clan"]]["sid"])
@@ -467,6 +498,6 @@ class Backend:
             self.push("other", s and {k: s[k] for k in ("file", "character", "day")})
 
 
-API = ("static_data", "saves", "open_save", "history", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
+API = ("static_data", "saves", "open_save", "history", "gold", "gold_settings", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
        "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")

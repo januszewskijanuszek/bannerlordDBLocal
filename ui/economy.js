@@ -2,7 +2,7 @@
 /* Market prices: the save's supply and demand put through the game's own price model.
    Workshop rules (read from the game): a recipe only runs when its margin beats 200 a day at base speed, every shop
    pays 100 a day in wages, and the owner is paid a fifth of whatever the shop holds above its starting 10,000. */
-const EC_TABS = [["economy", "My workshops"], ["economy/cities", "Cities"], ["economy/best", "Best workshops"], ["economy/goods", "Goods"]];
+const EC_TABS = [["economy", "My workshops"], ["economy/cities", "Cities"], ["economy/best", "Best workshops"], ["economy/goods", "Goods"], ["economy/gold", "Gold"]];
 const WAGE = 100, IDLE = 200, LIVESTOCK = new Set(["cow", "sheep", "hog"]);
 const E = {shop: null, city: null, by: "profit"};
 const basePrice = cat => (S.catPrice ||= (() => { const m = {}; for (const i of S.st.items) if (i.category && (i.type === "Goods" || i.type === "Horse" || i.type === "Animal") && i.value > 0 && !(i.category in m)) m[i.category] = i.value; return m; })())[cat] || 0;

@@ -77,8 +77,8 @@ def build(game, out_dir):
     if std is None:
         std = next(Path(os.environ["WINDIR"]).glob("Microsoft.NET/assembly/GAC_MSIL/netstandard/*/netstandard.dll"), None)
     cmd = [str(CSC), "/nologo", "/target:library", "/optimize+", "/warn:0", "/out:" + str(dll)]
-    cmd += ["/r:" + str(r) for r in refs + ([std] if std else []) if r.exists()]
-    r = subprocess.run(cmd + [str(paths.APP / "mod" / (NAME + ".cs"))], capture_output=True, text=True, errors="replace",
+    cmd += ["/r:" + str(r) for r in refs + ([std] if std else []) + [fx / "System.ValueTuple.dll"] if r.exists()]
+    r = subprocess.run(cmd + [str(f) for f in sorted((paths.APP / "mod").glob("*.cs"))], capture_output=True, text=True, errors="replace",
                        timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
     if r.returncode or not dll.exists():
         raise RuntimeError("Could not build the live link: " + (r.stdout or r.stderr)[:600])

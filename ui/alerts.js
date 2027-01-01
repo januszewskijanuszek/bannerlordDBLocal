@@ -7,7 +7,7 @@ function setAlerts(d) {
 const alertRow = (r, date) => {
   const [kind, sid, name] = r.who, id = kind === "hero" ? S.sid.heroes.get(sid)?.id : S.sid[kind + "s"]?.get(sid)?.id;
   const who = kind === "shop" ? `<a data-shop="${esc(sid.replace("|", ""))}">${esc(name)}</a>` : kind === "page" && sid === "economy" ? `<a href="#/economy">${esc(name)}</a>` : kind === "page" ? link("party", S.w.summary.party, name) : id == null ? esc(name) : link(kind, id, name);
-  return `<p><i class="dot ${r.urgent ? "bad" : date ? "" : "warn"}"></i>${who} ${esc(r.text)}${date ? `<br><small class="mute">${esc(r.date)}</small>` : ""}</p>`;
+  return `<p><i class="tone ${r.urgent ? "bad" : date ? "" : "warn"}"></i>${who} ${esc(r.text)}${date ? `<br><small class="mute">${esc(r.date)}</small>` : ""}</p>`;
 };
 function alertCard() {
   const few = AL.list.slice(0, 8), rest = AL.list.slice(8);

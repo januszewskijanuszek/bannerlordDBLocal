@@ -120,6 +120,7 @@ window.onPush = (ev, d) => {
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
   if (ev === "home") { HM.edit = false; location.hash = "#/home"; }
   if (ev === "alerts") { setAlerts(d); if (/^(#\/home)?$/.test(location.hash)) refresh(true, {}); }
+  if (ev === "gold") goldChanged();
   if (ev === "day") { HY.stale = true; past(); }
   if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
   if (ev === "other") {
