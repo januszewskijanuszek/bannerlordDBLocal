@@ -111,7 +111,7 @@ function stageDraw() {
   if (F3.cv.width !== w || F3.cv.height !== h) { F3.cv.width = w; F3.cv.height = h; }
   gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
   gl.uniformMatrix3fv(u.turn, false, [0, 1, 2].flatMap(c => [0, 1, 2].map(r => v.T[r][c])));
-  gl.uniform4f(u.fit, v.cx, v.cy, 2 * v.s / v.W, 2 * v.s / v.H); gl.uniform2f(u.depth, 0, .9 / v.long); gl.uniform1f(u.near, v.near);
+  gl.uniform4f(u.fit, v.cx, v.cy, 2 * v.s / v.W, 2 * v.s / v.H); gl.uniform2f(u.depth, 0, .9 / v.long); gl.uniform1f(u.near, v.near); gl.uniform1f(u.spread, 1.1 / v.long); gl.uniform1f(u.fire, .15);
   gl.uniform3f(u.dyeA, 1, 1, 1); gl.uniform3f(u.dyeB, 1, 1, 1); gl.uniform1i(u.soft, 0);
   for (const r of F3.on) {
     const g = r.slot === F3.lit ? F3.glow * 1.6 : 0;

@@ -64,33 +64,37 @@ function forgetPictures() {
 
 /* ---- drawing ---- */
 const PIC_VS = `#version 300 es
-in vec3 pos; in vec3 normal; in vec4 tangent; in vec2 uv;
-uniform mat3 turn; uniform vec3 place; uniform vec4 fit; uniform vec2 depth; uniform float near;
-out vec3 vN; out vec4 vT; out vec2 vUv; out vec3 vP;
+in vec3 pos; in vec3 normal; in vec4 tangent; in vec2 uv; in vec4 tone;
+uniform mat3 turn; uniform vec3 place; uniform vec4 fit; uniform vec2 depth; uniform float near, spread;
+out vec3 vC, vV; out vec3 vN; out vec4 vT; out vec2 vUv; out vec3 vP;
 void main() {
-  vec3 p = turn * (pos * place.xxy + vec3(0., 0., place.z)); vP = p; vN = turn * normal; vT = vec4(turn * tangent.xyz, tangent.w); vUv = uv;
+  vec3 p = turn * (pos * place.xxy + vec3(0., 0., place.z)); vP = p; vN = turn * normal; vT = vec4(turn * tangent.xyz, tangent.w); vUv = uv; vC = tone.rgb; vV = vec3((fit.xy - p.xy) * spread, 1.);
   float w = near > 0. ? 1. - (p.z - depth.x) / near : 1.;
   gl_Position = vec4((p.xy - fit.xy) * fit.zw, -(p.z - depth.x) * depth.y * w, w);
 }`;
 const PIC_FS = `#version 300 es
 precision highp float;
-in vec3 vN; in vec4 vT; in vec2 vUv; in vec3 vP;
+in vec3 vN; in vec4 vT; in vec2 vUv; in vec3 vP, vC, vV;
 uniform sampler2D m0, m1, m2, m3, m4;
-uniform vec4 has; uniform float has4; uniform int role; uniform bool metal, dye, soft; uniform float cut, old;
+uniform vec4 has; uniform float has4; uniform int role; uniform bool metal, dye, soft; uniform float cut, old, fire;
 uniform vec3 tint, dyeA, dyeB, glow;
 out vec4 color;
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+/* What shiny things reflect: a dark hall with a bright window, two long lamps and, in the forge, the fire below. */
+float lamp(float x, float at, float wide, float rough) { float w = wide + rough * rough * .9, q = (x - at) / w; return exp(-q * q) * wide / w; }
 vec3 room(vec3 d, float rough) {
-  float up = d.y * .5 + .5;
-  vec3 c = mix(vec3(.10, .09, .085), vec3(.62, .66, .74), smoothstep(.15, .95, up));
-  float box = smoothstep(.55 - rough * .5, .75 + rough * .4, dot(d, normalize(vec3(-.55, .55, .62))));
-  return c + vec3(2.1, 1.95, 1.75) * box * (1. - rough * .75);
+  vec3 c = mix(vec3(.07, .065, .06), vec3(.62, .68, .78), smoothstep(-.5 - rough, .7 + rough, d.y));
+  float r = .12 + rough * .6, box = smoothstep(-r, r, .42 - abs(dot(d, vec3(.8, -.1, .6)) + .05)) * smoothstep(-r, r, d.y - .3) * smoothstep(-r, r, .92 - d.y);
+  c += vec3(3.6, 3.45, 3.2) * box * (1. - rough * .5);
+  c += vec3(4.2, 4.1, 3.9) * lamp(dot(d, normalize(vec3(.35, .8, .1))), .12, .07, rough) + vec3(2., 2.5, 3.2) * lamp(d.x, .72, .1, rough);
+  c += vec3(1.25, 1.35, 1.5) * lamp(d.x, -.3, .16, rough) * smoothstep(-.9, .2, d.y);
+  return c + vec3(1., .5, .2) * fire * smoothstep(-.35 + rough * .3, -1., d.y);
 }
 void main() {
   vec4 a = texture(m0, vUv);
   if (cut > 0. && !soft && a.a < cut) discard;
   if (soft && (a.a >= cut || a.a < .04)) discard;
-  vec3 base = lin(a.rgb);
+  vec3 base = lin(a.rgb) * vC;
   if (role == 1) base = mix(base, lin(texture(m1, vUv).rgb), has.y * old) * pow(tint, vec3(1.2)) * .9;
   else if (role == 2) base = mix(base, base * tint * 1.6, a.a);
   else if (role == 3) { float g = dot(a.rgb, vec3(.333)); base = pow(tint, vec3(1.65)) * mix(.2, 1.35, g); }
@@ -106,8 +110,8 @@ void main() {
   vec3 s = has4 > 0. ? texture(m4, vUv).rgb : vec3(role == 3 ? .25 : .2, .35, 1.);
   float rough = clamp(1. - s.g, .12, 1.), ao = mix(1., s.b, .85), metalness = metal ? s.r : 0.;
   if (role == 1) rough = clamp(rough, .42, .8);
-  vec3 F0 = mix(vec3(metal ? .04 : .02 + s.r * .08), base, metalness), D = base * (1. - metalness), V = vec3(0, 0, 1);
-  float nv = max(N.z, .05);
+  vec3 F0 = mix(vec3(metal ? .04 : .02 + s.r * .08), base, metalness), D = base * (1. - metalness), V = normalize(vV);
+  float nv = max(dot(N, V), .05);
   vec3 L[3]; L[0] = normalize(vec3(-.55, .62, .75)); L[1] = normalize(vec3(.85, .1, .55)); L[2] = normalize(vec3(.35, .55, -.8));
   vec3 P[3]; P[0] = vec3(2.7, 2.55, 2.35); P[1] = vec3(.62, .7, .85); P[2] = vec3(1.5, 1.5, 1.6);
   vec3 c = D * mix(vec3(.26, .24, .23), vec3(.58, .61, .68), N.y * .5 + .5) * ao;
@@ -120,7 +124,7 @@ void main() {
     c += (D * d / 1.9 * mix(vec3(1.), vec3(1.06, .97, .93), role == 1 ? 1. - d : 0.) + min(F * a2 / (3.14 * q * q) * g, vec3(4.)) * nl * .8) * P[i] * mix(1., ao, .5);
   }
   vec3 F = F0 + (max(vec3(1. - rough), F0) - F0) * pow(1. - nv, 5.);
-  c += F * room(reflect(-V, N), rough) * ao;
+  c += F * room(reflect(-V, N), rough) * ao * mix(.35, 1.5, metalness);
   c += glow * pow(1. - nv, 1.6);
   c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .95); c = c * (2.1 * c + .2) / (c * (2.05 * c + .75) + .3);
   float al = soft ? a.a / max(cut, .01) : 1.;
@@ -146,11 +150,11 @@ function glStart(c) {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     gl.attachShader(p, s);
   }
-  ["pos", "normal", "tangent", "uv"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+  ["pos", "normal", "tangent", "uv", "tone"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   gl.useProgram(p); x.u = new Proxy({}, {get: (o, n) => o[n] ??= gl.getUniformLocation(p, n)});
   for (let i = 0; i < 5; i++) gl.uniform1i(x.u["m" + i], i);
-  gl.uniform3f(x.u.place, 1, 1, 0); x.gl = gl;
+  gl.uniform3f(x.u.place, 1, 1, 0); gl.vertexAttrib4f(4, 1, 1, 1, 1); x.gl = gl;
   return x;
 }
 const bytesOf = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -201,7 +205,7 @@ function followSkin(p, skin, reach) {
   }
 }
 
-const partOf = p => ({...p, pos: floatsOf(p.pos), normal: floatsOf(p.normal), tangent: floatsOf(p.tangent), uv: floatsOf(p.uv), index: new Uint16Array(bytesOf(p.index).buffer), rest: p.rest && floatsOf(p.rest)});
+const partOf = p => ({...p, pos: floatsOf(p.pos), normal: floatsOf(p.normal), tangent: floatsOf(p.tangent), uv: floatsOf(p.uv), tone: p.tinted && p.color ? bytesOf(p.color) : null, index: new Uint16Array(bytesOf(p.index).buffer), rest: p.rest && floatsOf(p.rest)});
 /* Put a texture, or a model part, on the graphics card. free: gets what to call to take it off again. */
 function glTexture({gl, formats, aniso}, t, free) {
   const x = gl.createTexture(), d = bytesOf(t.data), f = formats[t.format]; free.push(() => gl.deleteTexture(x));
@@ -221,6 +225,7 @@ function glTexture({gl, formats, aniso}, t, free) {
 function glMesh({gl}, p, free) {
   p.vao = gl.createVertexArray(); gl.bindVertexArray(p.vao); free.push(() => gl.deleteVertexArray(p.vao));
   [[p.pos, 3], [p.normal, 3], [p.tangent, 4], [p.uv, 2]].forEach(([d, n], i) => { const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0); });
+  if (p.tone?.length === p.pos.length / 3 * 4) { const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, p.tone, gl.STATIC_DRAW); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, 0, 0); }
   const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, x); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, p.index, gl.STATIC_DRAW);
 }
 function glLook({gl, u}, p, tex, role) {
@@ -253,7 +258,7 @@ function drawModel(m) {
   gl.viewport(0, 0, PIC_SIZE, PIC_SIZE); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
   gl.uniformMatrix3fv(u.turn, false, [0, 1, 2].flatMap(c => [0, 1, 2].map(r => T[r][c])));
-  gl.uniform4f(u.fit, cx, cy, k, k); gl.uniform2f(u.depth, cz, .9 / deep); gl.uniform1f(u.near, person ? 1.8 : 0);
+  gl.uniform4f(u.fit, cx, cy, k, k); gl.uniform2f(u.depth, cz, .9 / deep); gl.uniform1f(u.near, person ? 1.8 : 0); gl.uniform1f(u.spread, person ? 0 : k * .4);
   gl.uniform3fv(u.dyeA, rgbOf(m.dyes[0])); gl.uniform3fv(u.dyeB, rgbOf(m.dyes[1]));
   const tex = m.textures.map(t => glTexture(PIC, t, free));
   const show = (p, soft) => {
