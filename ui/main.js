@@ -46,21 +46,25 @@ $("#back").onclick = goBack;
 document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
 for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
 function setWorld(w, same) {
-  forgetPictures(same && w.heroes); S.w = w; S.live = null;
+  forgetPictures(same && w.heroes); S.w = w; S.live = null; $("#switch").hidden = true;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
 }
-const status = t => $("#status").textContent = t;
+/* What is going on: shown on the tracking dot, and with `loud` also for a moment at the bottom. */
+const status = (t, loud) => { $("#status").textContent = t; $("#tinfo").title = t ? `Tracking status: ${t}` : "Tracking status"; if (loud) toast(t); };
 async function openSave(file) {
   if (!file) return;
-  status("Reading save…");
+  status("Reading save…"); $("#top").classList.add("busy");
   try { setWorld(await call("open_save", {file})); status(`${S.w.summary.date}`); closeDrawer(); route(); }
   catch (e) { status(""); toast(e.message); }
+  $("#top").classList.remove("busy");
 }
 async function listSaves(sel) {
   const l = await call("saves");
-  $("#save").innerHTML = l.length ? `<option value="">Choose a save…</option>` + l.map(s => `<option value="${esc(s.file)}">${esc(s.character)}, day ${num(s.day)} (${esc(s.file.replace(/\.sav$/, ""))}, ${esc(new Date(s.saved * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"}))})</option>`).join("") : `<option value="">No saves from this game version</option>`;
+  $("#save").innerHTML = l.length ? `<option value="">Choose a save…</option>` + l.map(s => `<option value="${esc(s.file)}">${esc(s.character)}, day ${num(s.day)} · ${esc(s.file.replace(/\.sav$/, ""))}</option>`).join("") : `<option value="">No saves from this game version</option>`;
   if (sel && l.some(s => s.file === sel)) $("#save").value = sel;
+  const when = new Map(l.map(s => [s.file, `Saved ${new Date(s.saved * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})}`]));
+  for (const o of $("#save").options) o.title = when.get(o.value) || "";
   return l;
 }
 /* Live values from the in-game module, laid over the tables of the open save. Fields after index 9 (people) and
@@ -102,13 +106,13 @@ function applyLive(d) {
 }
 window.onPush = (ev, d) => {
   if (!S.w) return;
-  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
-  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
+  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
+  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
   if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
   if (ev === "other") {
-    if (!d) return status("The game is running a new campaign. Save it once in the game to follow it here");
-    status(""); $("#status").innerHTML = `<button class="pri">Switch to ${esc(d.character)}, day ${num(d.day)}</button> The game is running another campaign`;
-    $("#status button").onclick = guard(async () => { await listSaves(d.file); await openSave(d.file); });
+    if (!d) return status("The game is running a new campaign. Save it once in the game to follow it here", true);
+    status("The game is running another campaign"); const b = $("#switch"); b.textContent = `Switch to ${d.character}, day ${num(d.day)}`; b.title = "The game is running this campaign"; b.hidden = false;
+    b.onclick = guard(async () => { await listSaves(d.file); await openSave(d.file); });
     toast(`The game is running another campaign: ${d.character}. Use the Switch button at the top to follow it.`); listSaves($("#save").value);
   }
   if (ev === "track_error") status("Could not read the newest save yet, trying again");
@@ -116,7 +120,7 @@ window.onPush = (ev, d) => {
 /* Redraw views that show save data, unless the user is in the middle of something. */
 function refresh(live, d) {
   const r = location.hash.slice(2) || "home", a = document.activeElement;
-  if (/^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
+  if ((r === "home" && HM.edit) || /^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
   if (r === "map") { if (!live) flags(); return M.update?.(); }
   if (live && !/^(home|people|realms)/.test(r) && !(r === "economy" && d.workshops) && !(/^economy/.test(r) && d.market)) return;
   renew(live);
@@ -181,7 +185,7 @@ async function drawTrack() {
     (i.followed != null ? row("Last new save loaded", ago(i.followed)) : "") +
     row("Last problem", i.trouble ? `Save not readable, ${ago(i.trouble.age)}:<br>${esc(i.trouble.text)}` : i.fault ? `Live link, ${ago(i.fault.age)}:<br>${esc(i.fault.text)}` : "None", i.trouble || i.fault ? "bad" : "") +
     `</dl>${!i.installed || i.outdated ? `<div class="row"><button id="tfix">Go to the live link</button></div>` : ""}`;
-  if (box._html !== html) { box.innerHTML = box._html = html; if ($("#tfix")) $("#tfix").onclick = () => { showTrack(false); location.hash = "#/home"; setTimeout(() => $("#ll")?.scrollIntoView({block: "center"}), 100); }; }
+  if (box._html !== html) { box.innerHTML = box._html = html; if ($("#tfix")) $("#tfix").onclick = () => { showTrack(false); HM.link = true; if (/^(#\/home)?$/.test(location.hash)) route(); else location.hash = "#/home"; setTimeout(() => $("#ll")?.scrollIntoView({block: "center"}), 100); }; }
 }
 function showTrack(on) {
   const box = $("#tpanel"); clearInterval(panelT); box.hidden = !on; $("#tinfo").setAttribute("aria-expanded", on);

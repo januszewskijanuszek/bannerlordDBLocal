@@ -147,6 +147,13 @@ class Backend:
             raise ValueError("Not map settings")
         self.store.settings({"map": value})
 
+    def home_settings(self, value):
+        """Remember which cards the overview shows, and in what order."""
+        rows = [value.get(k) for k in ("order", "away")] if isinstance(value, dict) else [None]
+        if not all(isinstance(r, list) and len(r) <= 100 and all(isinstance(k, str) for k in r) for r in rows):
+            raise ValueError("Not overview settings")
+        self.store.settings({"home": {"order": rows[0], "away": rows[1]}})
+
     def menu_settings(self, value):
         """Remember how the menu is arranged: its sections with their tabs, and whether it is put away."""
         rows = value.get("sections") if isinstance(value, dict) else None
@@ -360,5 +367,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings",
+       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")
