@@ -10,9 +10,20 @@ SIZES = (90, 95, 100, 105, 110)
 SLOTS = ("Blade", "Guard", "Handle", "Pommel")
 
 
+WEIGHT = {"Blade": 100, "Guard": 20, "Handle": 60, "Pommel": 20}
+
+
+def difficulty(parts):
+    """How hard a weapon is to make, by the game's own rule. parts: the catalog rows of the pieces used."""
+    used = [p for p in parts if not p["empty"]]
+    total = sum(WEIGHT[p["slot"]] for p in used)
+    return round(sum(WEIGHT[p["slot"]] * p["tier"] * 50 for p in used) / total) if total else 0
+
+
 def optimize(engine, pieces, templates, req, cancelled=lambda: False, budget=25.0):
     """req: template, goals {stat: weight}, limits {stat: [min, max]}, max_tier, unlocked [ids]|None,
-    locked {slot: piece}, resize bool, count int."""
+    locked {slot: piece}, resize bool, count int, have {material: amount}|None (charcoal is not looked at),
+    max_difficulty int|None."""
     tpl = next((t for t in templates if t["id"] == req.get("template")), None)
     if tpl is None:
         raise ValueError("Pick a weapon type first")
@@ -26,19 +37,33 @@ def optimize(engine, pieces, templates, req, cancelled=lambda: False, budget=25.
     max_tier = int(req.get("max_tier") or 6)
     count = max(1, min(50, int(req.get("count") or 12)))
     allowed = set(tpl["pieces"])
+    have, hardest = req.get("have"), req.get("max_difficulty")
+    part = {p["id"]: p for p in pieces if p["id"] in allowed}
+    short = lambda need: sum(max(0, n - have.get(m, 0)) for m, n in need.items()) if have is not None else 0
     pool = []
     for slot in SLOTS:
         if slot not in tpl["slots"]:
             pool.append([None])
             continue
         c = [p["id"] for p in pieces if p["id"] in allowed and p["slot"] == slot and p["tier"] <= max_tier
-             and (unlocked is None or p["given"] or p["id"] in unlocked)]
+             and (unlocked is None or p["given"] or p["id"] in unlocked) and not short(p["materials"])]
         if locked.get(slot):
             c = [locked[slot]] if locked[slot] in allowed else []
         if not c:
             raise ValueError("No %s parts match these filters" % slot.lower())
         pool.append(c)
 
+    def beyond(design):
+        """How far the parts are from what the materials and the smith's skill allow. 0: fine."""
+        used = [part[p] for p, _ in design if p]
+        need = {}
+        for p in used:
+            for m, n in p["materials"].items():
+                need[m] = need.get(m, 0) + n
+        hard = difficulty(used) if hardest else 0
+        return short(need) + max(0, hard - (hardest or 0)) / 10
+
+    held = have is not None or bool(hardest)
     seen = {}
     start = time.monotonic()
 
@@ -46,8 +71,11 @@ def optimize(engine, pieces, templates, req, cancelled=lambda: False, budget=25.
         key = tuple(design)
         if key in seen:
             return seen[key][0]
-        q = engine.quick(tpl["id"], design)
-        if q is None:
+        far = beyond(design) if held else 0
+        q = None if far else engine.quick(tpl["id"], design)
+        if far:
+            v = -1e6 - far
+        elif q is None:
             v = float("-inf")
         else:
             v = sum(w * q[k] / GOALS[k] for k, w in goals.items())
@@ -111,11 +139,11 @@ def optimize(engine, pieces, templates, req, cancelled=lambda: False, budget=25.
         top = {}
         for k, (v, _) in seen.items():
             top[k[0][0]] = max(v, top.get(k[0][0], float("-inf")))
-        for blade in sorted(top, key=top.get, reverse=True)[:8]:
-            for _ in range(5):
+        for blade in sorted(top, key=top.get, reverse=True)[:40 if held else 8]:
+            for _ in range(20 if held else 5):
                 if cancelled() or time.monotonic() - start > budget:
                     break
-                climb(blade, [(rng.choice(c), 100) for c in pool])
+                climb(blade, [(rng.choice(c), rng.choice(SIZES) if held and req.get("resize", True) else 100) for c in pool])
 
     # Best designs, at most two per blade so the list shows real alternatives.
     ok = [(v, k) for k, (v, q) in seen.items() if q is not None and all(

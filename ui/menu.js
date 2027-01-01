@@ -32,7 +32,7 @@ function drawMenu() {
   const now = (location.hash.slice(2) || "home").split("/")[0], m = $("#menu"), y = m.scrollTop;
   m.innerHTML = NAV.list.map(([n, t], i) => `<section data-s="${i}"><header>${i === NAV.edit ? `<input type="text" maxlength="40" value="${esc(n)}" aria-label="Section name">` :
       `<h4 title="Drag to move this section">${esc(n)}</h4><button data-edit="${i}" title="Rename section" aria-label="Rename ${esc(n)}">${menuIcon("pen")}</button>${t.length ? "" : `<button data-drop="${i}" title="Remove empty section" aria-label="Remove ${esc(n)}">${menuIcon("bin")}</button>`}`}</header>
-    ${t.map(k => `<a href="#/${k}" draggable="false" data-tab="${k}" class="${now === k ? "on" : ""}">${TABS[k]}</a>`).join("")}<p>Drag tabs here</p></section>`).join("") + `<button id="madd" title="Add a section">${menuIcon("plus")}Add section</button>`;
+    ${t.map(k => `<a href="#/${k}" draggable="false" data-tab="${k}" class="${now === k ? "on" : ""}">${TABS[k]}${k === "home" && AL.list.length ? `<i class="cnt${AL.list.some(r => r.urgent) ? " bad" : ""}" title="${plural(AL.list.length, "thing needs", "things need")} attention">${AL.list.length}</i>` : ""}</a>`).join("")}<p>Drag tabs here</p></section>`).join("") + `<button id="madd" title="Add a section">${menuIcon("plus")}Add section</button>`;
   m.scrollTop = y;
   const f = $("input", m); if (f) { f.focus(); f.select(); f.scrollIntoView({block: "nearest"}); }
 }

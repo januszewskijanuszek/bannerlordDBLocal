@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Workshops;
@@ -18,11 +19,11 @@ namespace CalradiaLive
     public class SubModule : MBSubModuleBase
     {
         private const float Interval = 3f;
-        private float _wait;
-        private bool _failed;
+        private float _wait, _look;
+        private int _fails;
         private static int _count;
 
-        private static string Folder
+        internal static string Folder
         {
             get
             {
@@ -34,22 +35,38 @@ namespace CalradiaLive
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
-            if (_failed) return;
             _wait += dt;
+            _look += dt;
+            if (_look > 0.5f)
+            {
+                _look = 0f;
+                try { if (Ready()) Gold.Tick(); } catch (Exception) { }
+            }
             if (_wait < Interval) return;
             _wait = 0f;
             try
             {
-                if (Campaign.Current == null || Hero.MainHero == null || MobileParty.MainParty == null) return;
+                if (!Ready()) return;
                 Write(Snapshot());
+                _fails = 0;
             }
             catch (IOException) { }      // the app was reading the file; try again next time
             catch (UnauthorizedAccessException) { }
-            catch (Exception e)          // never disturb the game: report once and stop
+            catch (Exception e)          // never disturb the game: report it, then try again after a growing pause (a minute at most)
             {
-                _failed = true;
+                _wait = -Math.Min(57f, 3f * _fails++);
+                if (_fails > 1) return;
                 try { File.WriteAllText(Path.Combine(Folder, "error.txt"), e.ToString()); } catch (Exception) { }
             }
+        }
+
+        /// While a save loads, the campaign exists but is only half built. It is whole once the map has opened.
+        private static bool Ready()
+        {
+            if (Campaign.Current == null || Game.Current == null || Game.Current.GameStateManager == null) return false;
+            bool map = false;
+            foreach (GameState s in Game.Current.GameStateManager.GameStates) if (s is MapState) map = true;
+            return map && Hero.MainHero != null && MobileParty.MainParty != null;
         }
 
         private static void Write(string json)
@@ -60,12 +77,12 @@ namespace CalradiaLive
             if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
         }
 
-        private static string N(double v)
+        internal static string N(double v)
         {
             return double.IsNaN(v) || double.IsInfinity(v) ? "0" : Math.Round(v, 2).ToString(CultureInfo.InvariantCulture);
         }
 
-        private static string Q(string s)
+        internal static string Q(string s)
         {
             if (s == null) return "null";
             StringBuilder b = new StringBuilder("\"");
@@ -138,6 +155,23 @@ namespace CalradiaLive
             {
                 b.Append(first ? "[" : ",["); first = false;
                 b.Append(Q(c.StringId)).Append(',').Append(Q(c.Kingdom == null ? null : c.Kingdom.StringId)).Append(',').Append(N(c.Influence)).Append(']');
+            }
+            b.Append("],\"wars\":[");
+            first = true;
+            IFaction side = Clan.PlayerClan.MapFaction;
+            foreach (Kingdom k in Kingdom.All)
+            {
+                if (k.IsEliminated || side == null || k == side || !side.IsAtWarWith(k)) continue;
+                b.Append(first ? "" : ","); first = false;
+                b.Append(Q(k.StringId));
+            }
+            b.Append("],\"raids\":[");
+            first = true;
+            foreach (Settlement s in Settlement.All)
+            {
+                if (!s.IsVillage || !s.IsUnderRaid || s.OwnerClan != Clan.PlayerClan) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(s.StringId)).Append(',').Append(Q(s.Name.ToString())).Append(']');
             }
             b.Append("],\"workshops\":[");
             first = true;

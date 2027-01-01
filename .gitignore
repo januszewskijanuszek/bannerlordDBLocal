@@ -35,3 +35,6 @@ live.json
 .claude/settings.local.json
 Thumbs.db
 Desktop.ini
+
+# Personal planning notes
+PLAN.md

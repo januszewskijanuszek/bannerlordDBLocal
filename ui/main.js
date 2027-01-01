@@ -3,9 +3,24 @@ let track = false;
 function route() {
   if (!S.st) return;
   const r = location.hash.slice(2) || "home", v = VIEWS[r] || VIEWS.home, old = $("#view"), el = old.cloneNode(false);  // a fresh node drops the last view's handlers
+  $$("main.old").forEach(x => x.remove());
   old.replaceWith(el);
   drawMenu();
   Promise.resolve().then(() => v(el)).catch(e => { console.error(e); el.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
+}
+/* Build the open page again behind the one on screen, then either carry the differences over (live values) or swap the two in one go (a new save). */
+async function renew(live) {
+  const stale = $$("main.old"); if (stale.length && live) return;               // still busy with the last one
+  stale.forEach(x => x.remove());
+  const v = VIEWS[location.hash.slice(2) || "home"] || VIEWS.home, old = $("#view"), el = old.cloneNode(false), y = old.scrollTop, t = $(".tw", old)?.scrollTop;
+  old.classList.add("old"); old.before(el);                                      // first in the document, so the page's own code finds its new parts
+  let ok = true; try { await Promise.resolve().then(() => v(el)); } catch (e) { ok = false; console.error(e); }
+  if (!el.isConnected || !old.isConnected) return old.remove();                 // the user went elsewhere meanwhile
+  if (live || !ok) { if (ok) patch(old, el); el.remove(); old.classList.remove("old"); return; }
+  const pics = new Map($$(".pic[data-pic] > img", old).map(i => [i.src, i]));    // pictures already on screen need no loading
+  for (const i of $$(".pic[data-pic] > img", el)) { const p = pics.get(i.src); if (p) { pics.delete(i.src); i.replaceWith(p); } }
+  el.scrollTop = old.scrollTop || y; if (t && $(".tw", el)) $(".tw", el).scrollTop = t;
+  old.remove();
 }
 /* Back for the main page. A view is its address plus what was picked on it; each entry also keeps how far it was scrolled. */
 const PICKS = {"politics": {get: () => [S.w && focus()?.sid, P.vote], set: ([r, v]) => { if (r !== (S.w && focus()?.sid)) P.on = null; P.realm = r; P.vote = v; }},
@@ -30,22 +45,28 @@ function goBack() {
 $("#back").onclick = goBack;
 document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
 for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
-function setWorld(w) {
-  S.w = w; S.live = null; forgetPictures();
+function setWorld(w, same) {
+  if (!same) HY.data = null;
+  forgetPictures(same && w.heroes); S.w = w; S.live = null; $("#switch").hidden = true;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
+  setAlerts(w.alerts);
 }
-const status = t => $("#status").textContent = t;
+/* What is going on: shown on the tracking dot, and with `loud` also for a moment at the bottom. */
+const status = (t, loud) => { $("#status").textContent = t; $("#tinfo").title = t ? `Tracking status: ${t}` : "Tracking status"; if (loud) toast(t); };
 async function openSave(file) {
   if (!file) return;
-  status("Reading save…");
+  status("Reading save…"); $("#top").classList.add("busy");
   try { setWorld(await call("open_save", {file})); status(`${S.w.summary.date}`); closeDrawer(); route(); }
   catch (e) { status(""); toast(e.message); }
+  $("#top").classList.remove("busy");
 }
 async function listSaves(sel) {
   const l = await call("saves");
-  $("#save").innerHTML = l.length ? `<option value="">Choose a save…</option>` + l.map(s => `<option value="${esc(s.file)}">${esc(s.character)}, day ${num(s.day)} (${esc(s.file.replace(/\.sav$/, ""))}, ${esc(new Date(s.saved * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"}))})</option>`).join("") : `<option value="">No saves from this game version</option>`;
+  $("#save").innerHTML = l.length ? `<option value="">Choose a save…</option>` + l.map(s => `<option value="${esc(s.file)}">${esc(s.character)}, day ${num(s.day)} · ${esc(s.file.replace(/\.sav$/, ""))}</option>`).join("") : `<option value="">No saves from this game version</option>`;
   if (sel && l.some(s => s.file === sel)) $("#save").value = sel;
+  const when = new Map(l.map(s => [s.file, `Saved ${new Date(s.saved * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})}`]));
+  for (const o of $("#save").options) o.title = when.get(o.value) || "";
   return l;
 }
 /* Live values from the in-game module, laid over the tables of the open save. Fields after index 9 (people) and
@@ -85,20 +106,39 @@ function applyLive(d) {
   for (const [town, gold, market] of d.market || []) { const t = by.settlements.get(town); if (t) Object.assign(t, {gold, market: {...t.market, ...market}}); }
   S.live = d;
 }
+/* After a game update: a short word when all is well, otherwise a list of what no longer works. */
+function showHealth({version, was, rows}) {
+  const bad = rows.filter(r => r.ok === false);
+  if (!bad.length) return toast(`Bannerlord was updated to ${version}. Everything in this app still works.`);
+  ask(`Bannerlord was updated to ${version}`, `<p>These parts of the app do not work with it yet (your last version was ${esc(was)}):</p>${bad.map(r => `<div class="row sp" style="padding:4px 0;align-items:start;flex-wrap:nowrap"><b class="bad" style="white-space:nowrap">${esc(r.name)}</b><small class="mute" style="text-align:right">${esc(r.note)}</small></div>`).join("")}<p class="mute" style="margin-top:12px">Everything else still works: ${rows.filter(r => r.ok).map(r => esc(r.name)).join(", ") || "nothing could be confirmed"}.</p>`, "OK", () => {});
+  $("dialog [data-x]").remove();
+}
 window.onPush = (ev, d) => {
+  if (ev === "health") return showHealth(d);
+  if (ev === "update") return updateProgress(d);
   if (!S.w) return;
-  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
-  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
+  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
+  if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
+  if (ev === "home") { HM.edit = false; location.hash = "#/home"; }
+  if (ev === "alerts") { setAlerts(d); if (/^(#\/home)?$/.test(location.hash)) refresh(true, {}); }
+  if (ev === "gold") goldChanged();
+  if (ev === "day") { HY.stale = true; past(); }
+  if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
+  if (ev === "other") {
+    if (!d) return status("The game is running a new campaign. Save it once in the game to follow it here", true);
+    status("The game is running another campaign"); const b = $("#switch"); b.textContent = `Switch to ${d.character}, day ${num(d.day)}`; b.title = "The game is running this campaign"; b.hidden = false;
+    b.onclick = guard(async () => { await listSaves(d.file); await openSave(d.file); });
+    toast(`The game is running another campaign: ${d.character}. Use the Switch button at the top to follow it.`); listSaves($("#save").value);
+  }
   if (ev === "track_error") status("Could not read the newest save yet, trying again");
 };
 /* Redraw views that show save data, unless the user is in the middle of something. */
 function refresh(live, d) {
   const r = location.hash.slice(2) || "home", a = document.activeElement;
-  if (/^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
-  if (live && r === "map") return M.update?.();
+  if ((r === "home" && HM.edit) || /^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
+  if (r === "map") { if (!live) flags(); return M.update?.(); }
   if (live && !/^(home|people|realms)/.test(r) && !(r === "economy" && d.workshops) && !(/^economy/.test(r) && d.market)) return;
-  const y = $("#view").scrollTop, t = $(".tw")?.scrollTop; route();
-  setTimeout(() => { $("#view").scrollTop = y; if (t && $(".tw")) $(".tw").scrollTop = t; }, 0);
+  renew(live);
 }
 /* Search across everything */
 function find(q) {
@@ -119,7 +159,7 @@ $("#find").onkeydown = e => {
   if (/Arrow(Up|Down)/.test(e.key) && all.length) { e.preventDefault(); all[i]?.classList.remove("on"); const n = all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]; n.classList.add("on"); n.scrollIntoView({block: "nearest"}); }
 };
 document.addEventListener("click", e => { if (!e.target.closest("#find")) $("#found").hidden = true; });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#found").hidden) $("#found").hidden = true; else if (!$("dialog")) closeDrawer(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#find").select(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#found").hidden) $("#found").hidden = true; else if (!$("#tpanel").hidden) showTrack(false); else if (!$("dialog")) closeDrawer(); } if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#find").select(); } });
 $("#dclose").onclick = closeDrawer;
 $("#dback").onclick = drawerBack;
 $("#save").onchange = e => openSave(e.target.value);
@@ -129,21 +169,60 @@ async function setTrack(on) {
   const r = await call("track", {on}); track = on;
   $("#track").setAttribute("aria-pressed", track); $("#track").classList.remove("live");
   status(track ? r.live ? "Following new saves and the live link" : "Following new saves of this campaign" : S.w.summary.date);
+  if (!$("#tpanel").hidden) drawTrack();
   if (location.hash === "#/map") M.update?.();
 }
+/* The status panel: one sentence on whether tracking works and why not, then the facts behind it. */
+const ago = s => s == null ? "never" : s < 5 ? "just now" : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+function trackVerdict(i) {
+  const fresh = i.values != null && i.values < 20;
+  if (!i.open) return ["", "No save is open", "Pick the save you want to follow."];
+  if (!i.on) return ["", "Tracking is off", i.game === "running" ? "The game is running. Press Track game to follow it." : "Press Track game to follow your campaign."];
+  if (fresh && i.same) return ["good", "Tracking works", "Live values arrive every few seconds."];
+  if (fresh) return ["warn", "The game is running another campaign", "Open a save of that campaign to follow it. A new campaign has to be saved once first."];
+  if (i.game === "closed") return ["warn", "Waiting for the game", "Bannerlord is closed. New saves and live values are picked up once you play."];
+  if (i.game === "launcher") return ["warn", "Waiting for the game", i.installed && i.ticked === false ? "Tick Calradia Companion Live Link in the launcher before you press Play." : "The launcher is open, but the game has not started yet."];
+  if (!i.installed) return ["warn", "Following saves only", "For live values, install the live link on the overview page."];
+  if (i.ticked === false) return ["bad", "The live link is switched off", "Close the game, tick Calradia Companion Live Link in the launcher and start again. New saves are still followed."];
+  if (i.outdated) return ["bad", "The live link is out of date", "Close the game and update the link on the overview page. New saves are still followed."];
+  if (i.fault) return ["bad", "The live link ran into a problem", "It tries again by itself within a minute. If nothing changes, restart the game. New saves are still followed."];
+  return ["warn", "No live values right now", "Normal in the main menu and while a save loads. If you are on the map, restart the game. New saves are still followed."];
+}
+let panelT;
+async function drawTrack() {
+  const box = $("#tpanel"), i = await call("track_info"); if (box.hidden) return;
+  const [tone, title, text] = trackVerdict(i), row = (name, value, tone = "") => `<dt>${name}</dt><dd class="${tone}">${value}</dd>`;
+  const html = `<h2 class="${tone === "warn" ? "amber" : tone}">${title}</h2><p class="mute">${text}</p><dl>` +
+    row("Game", {running: "Running", launcher: "Only the launcher", closed: "Closed"}[i.game], i.game === "running" ? "good" : "") +
+    row("Live link", !i.installed ? "Not installed" : i.outdated ? "Out of date" : i.ticked === false ? "Installed, not ticked in the launcher" : "Installed and up to date", i.installed && !i.outdated && i.ticked !== false ? "good" : "bad") +
+    row("Last live values", ago(i.values), i.values != null && i.values < 20 ? "good" : "") +
+    (i.save ? row("Open save", `${esc(i.save.file.replace(/\.sav$/, ""))}, saved ${ago(i.save.age)}`) : "") +
+    (i.followed != null ? row("Last new save loaded", ago(i.followed)) : "") +
+    row("Last problem", i.trouble ? `Save not readable, ${ago(i.trouble.age)}:<br>${esc(i.trouble.text)}` : i.fault ? `Live link, ${ago(i.fault.age)}:<br>${esc(i.fault.text)}` : "None", i.trouble || i.fault ? "bad" : "") +
+    `</dl>${!i.installed || i.outdated ? `<div class="row"><button id="tfix">Go to the live link</button></div>` : ""}`;
+  if (box._html !== html) { box.innerHTML = box._html = html; if ($("#tfix")) $("#tfix").onclick = () => { showTrack(false); HM.link = true; if (/^(#\/home)?$/.test(location.hash)) route(); else location.hash = "#/home"; setTimeout(() => $("#ll")?.scrollIntoView({block: "center"}), 100); }; }
+}
+function showTrack(on) {
+  const box = $("#tpanel"); clearInterval(panelT); box.hidden = !on; $("#tinfo").setAttribute("aria-expanded", on);
+  if (on) { box._html = null; box.innerHTML = `<p class="mute">Checking…</p>`; box.style.left = $("#tracker").offsetLeft + "px"; drawTrack(); panelT = setInterval(drawTrack, 2000); }
+}
+$("#tinfo").onclick = () => showTrack($("#tpanel").hidden);
+document.addEventListener("click", e => { if (!$("#tpanel").hidden && !e.target.closest("#tpanel, #tracker") && e.target.isConnected) showTrack(false); });
 window.addEventListener("hashchange", () => { markView(); closeDrawer(); route(); });
 async function start() {
   try {
     const st = await call("static_data"), avg = s => Object.values(s).reduce((n, i) => { const x = S.by.items.get(i); return n + (x && x.type !== "HorseHarness" ? x.armor || 0 : 0); }, 0);
-    S.st = st; drawerWidth(st.settings.drawer || 400);
+    S.st = st; drawerWidth(st.settings.drawer || 400); Object.assign(F3, st.settings.forge);
     for (const k of ["items", "pieces", "templates", "skills", "perks", "policies", "buildings", "villages", "cultures", "troops", "wanderers", "lords", "settlements", "workshops"]) S.by[k] = index(st[k]);
     S.by.sclans = index(st.clans); S.by.skingdoms = index(st.kingdoms);
     for (const t of st.troops) t.armor = t.sets.length ? Math.round(t.sets.reduce((n, s) => n + avg(s), 0) / t.sets.length) : 0;
     $("#ver").textContent = `Bannerlord ${st.version}`;
+    lookForUpdate();
     if (st.warnings.length) console.warn(st.warnings);
     markView(); route();
     const l = await listSaves(), want = l.find(s => s.file === st.settings.save) || l[0];
     if (want) { $("#save").value = want.file; await openSave(want.file); }
+    setTimeout(drawAhead, 3000);
   } catch (e) { $("#view").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 if (window.pywebview?.api?.call) start(); else window.addEventListener("pywebviewready", start);

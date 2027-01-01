@@ -6,7 +6,9 @@ import winreg
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
-USERDATA = APP / "userdata"
+# The installed app has a list of its files one folder up. Its data lives elsewhere, out of the way of updates.
+ROOT = APP.parent if (APP.parent / "files.json").exists() and APP.name == "app" else None
+USERDATA = Path(os.environ["LOCALAPPDATA"]) / "Calradia Companion" if ROOT else APP / "userdata"
 UI = APP / "ui"
 
 

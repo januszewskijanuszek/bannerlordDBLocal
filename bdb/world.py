@@ -262,6 +262,7 @@ class World:
     def _read_settlements(self, setts, prices):
         s = self.s
         rows, where = [], []
+        self.trade = {}            # town -> category -> what the price follows from: value in store, supply, demand
         extra = 0
         for o in setts:
             comp = s.obj(o.get("SettlementComponent"))
@@ -293,11 +294,12 @@ class World:
                     self.clans[r["clan"]]["fiefs"] += 1
                 if kind == "Town":
                     md = s.obj(comp.get("_marketData"))
-                    r["market"] = {}
+                    r["market"], self.trade[o.id] = {}, {}
                     for k, v in s.items(md.get("_itemDict")) if md else ():
                         cat = self._sid(k)
                         rows.append((cat, v.get("InStoreValue") or 0, v.get("Supply") or 0, v.get("Demand") or 0))
                         where.append((r, cat, v.get("InStore") or 0))
+                        self.trade[o.id][cat] = rows[-1][1:]
             elif kind == "Village":
                 r.update(hearth=round(comp.get("Hearth") or 0), state=comp.get("_villageState") or "Normal",
                          bound=self._oid(comp.get("_bound")), village_type=st["village_type"] if st else None)
@@ -661,16 +663,44 @@ class World:
         if i not in self._party_obj:
             raise KeyError("No such party")
         _, base = self._party_obj[i]
-        inv = []
-        roster = self.s.obj(base.get("ItemRoster"))
+        return {**self.parties[i], "members": self._roster_rows(base.get("MemberRoster")),
+                "prisoners": self._roster_rows(base.get("PrisonRoster")), "items": self._bag(base.get("ItemRoster"))}
+
+    def _bag(self, ref):
+        """ItemRoster -> display rows with their count."""
+        out, roster = [], self.s.obj(ref)
         for e in self.s.items(roster.get("_data")) if roster else ():
             e = self.s.obj(e) if isinstance(e, tuple) else e
-            if e and e.get("_amount"):
-                r = self.item(e.get("EquipmentElement"))
-                if r:
-                    inv.append(dict(r, count=e["_amount"]))
-        return {**self.parties[i], "members": self._roster_rows(base.get("MemberRoster")),
-                "prisoners": self._roster_rows(base.get("PrisonRoster")), "items": inv}
+            r = self.item(e.get("EquipmentElement")) if e and e.get("_amount") else None
+            if r:
+                out.append(dict(r, count=e["_amount"]))
+        return out
+
+    def stock(self, town):
+        """{item id: how many a town has for sale}"""
+        out = {}
+        for r in self._bag((self.s.obj(self.s.obj(town).get("Party")) or {}).get("ItemRoster")):
+            out[r["id"]] = out.get(r["id"], 0) + r["count"]
+        return out
+
+    def smithy(self):
+        """Who can smith (the player and the heroes along), and what lies in the party's bags and the clan's stashes."""
+        main = next((p for p in self.parties.values() if p["main"]), None)
+        base = self._party_obj[main["id"]][1] if main else {}
+        mine = self.heroes[self.main]
+        tired = {self._oid(k): (self.s.obj(v) or {}).get("CraftingStamina") or 0
+                 for k, v in self.s.items(self._behavior("CraftingCampaignBehavior").get("_heroCraftingRecordsNew"))}
+        leader = self._props(self._hero_obj[self.main].get("_heroPerks")).get("CharmNaturalLeader")
+        ids = [self.main] + [r["hero"] for r in self._roster_rows(base.get("MemberRoster")) if r["hero"] is not None and r["hero"] != self.main]
+        smiths = []
+        for i in ids:
+            h = self.hero(i)
+            smiths.append({"id": i, "name": h["name"], "skill": h["skills"].get("Crafting") or 0, "focus": h["focus"].get("Crafting") or 0,
+                           "attributes": h["attributes"], "perks": h["perks"], "stamina": tired.get(i),
+                           "bonus": 1.2 if leader and h["occupation"] == "Companion" else 1.0})
+        stash = [r for x in self.settlements.values() if x.get("clan") == mine["clan"] and mine["clan"] is not None
+                 for r in self._bag(self.s.obj(x["id"]).get("Stash"))]
+        return {"smiths": smiths, "party": self._bag(base.get("ItemRoster")), "stash": stash}
 
     def settlement(self, i):
         r = dict(self.settlements[i])

@@ -1,23 +1,4 @@
 "use strict";
-/* ---- Home ---- */
-VIEWS.home = el => {
-  if (!S.w) { el.innerHTML = head("Welcome") + `<div class="empty">Pick a save at the top to see your campaign.<br>The smithy, encyclopedia and planners work without one.</div>`; return; }
-  const m = S.w.summary, me = hero(m.player), lv = S.live?.player, k = kingdom(m.kingdom), party = S.wb.parties.get(m.party), fiefs = S.w.settlements.filter(s => s.clan === m.clan && s.type !== "Village");
-  const st = (a, b) => `<div><small>${a}</small><span class="big">${b}</span></div>`;
-  el.innerHTML = head(me.name) + `<div class="card stats" style="margin-bottom:14px">${st("Date", esc(m.date))}${st("Gold", num(me.gold))}${st("Influence", num(clan(m.clan).influence))}${st("Renown", num(lv ? Math.round(lv.renown) : m.renown))}${st("Clan tier", m.tier)}${st("Troops", num(lv ? lv.troops : party?.troops))}${st("Food", num(lv ? Math.round(lv.food) : m.food))}${lv ? st("Morale", num(Math.round(lv.morale))) + st("Health", lv.health) : ""}</div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">
-    <div class="card"><h2>You</h2>${kv([["Character", heroLink(me.id)], ["Clan", clanLink(m.clan)], ["Kingdom", realm(m.kingdom)], ["Where", esc(me.where || "–")], ["Party", link("party", m.party, "Show troops and inventory")], ["Crafted weapons in this save", `<a href="#/smith/library">${num(m.crafted)}</a>`]])}</div>
-    <div class="card"><h2>Family</h2><div class="list">${m.family.filter(i => i !== m.player).map(hero).map(h => `<a data-open="hero" data-id="${h.id}"><b>${esc(h.name)}</b><small>${h.id === me.spouse ? "Spouse" : me.children.includes(h.id) ? "Child" : "Relative"}, ${h.age}${h.dead ? ", dead" : ""}${h.pregnant ? `, expecting${h.due != null ? " in " + plural(h.due, "day") : ""}` : ""}</small></a>`).join("") || `<p class="mute">No family yet.</p>`}</div></div>
-    <div class="card"><h2>${k ? esc(k.name) + " at war with" : "Wars"}</h2>${k ? k.wars.map(w => `<div class="row sp" style="padding:4px 0"><span>${realm(w.with)}</span><small class="mute">${plural(w.days, "day")}, lost ${num(w.lost)}, killed ${num(w.killed)}</small></div>`).join("") || `<p class="mute">At peace.</p>` : `<p class="mute">You are not in a kingdom.</p>`}</div>
-    <div class="card"><h2>Your fiefs (${fiefs.length})</h2><div class="list">${fiefs.map(s => `<a data-open="settlement" data-id="${s.id}"><b>${esc(s.name)}</b><small>${num(s.prosperity)} prosperity, <span class="${s.loyalty < 30 ? "bad" : ""}">${num(s.loyalty)} loyalty</span></small></a>`).join("") || `<p class="mute">None yet.</p>`}</div></div>
-    <div class="card"><h2>Lately</h2>${S.w.log.filter(l => l.kind !== "prisoner").slice(0, 9).map(l => `<p>${esc(l.text)}<br><small class="mute">${esc(l.date)}</small></p>`).join("")}<a href="#/chronicle">All events</a></div>
-    <div class="card"><h2>Live link</h2><p class="mute">Tracking follows every new save, including autosaves. For values that update every 3 seconds while you play, install the live link: a small read-only game module, compiled on this PC for your game version.</p><p>${S.st.live_outdated ? "An older version is installed. Update it, with the game closed, to also get live market prices, workshops, prisoners' captors and where parties are heading." : S.st.live_installed ? "Installed. Tick <b>Calradia Companion Live Link</b> in the game launcher, then press Track game." : "Not installed."}</p>${S.st.live_outdated ? `<button id="lu" class="pri">Update live link</button> ` : ""}<button id="ll">${S.st.live_installed ? "Remove live link" : "Install live link"}</button></div></div>`;
-  $("#ll").onclick = () => S.st.live_installed ? ask("Remove the live link?", `<p class="mute">Deletes the CalradiaLive folder from the game's Modules. Your saves are not affected.</p>`, "Remove", () => live(false)) :
-    ask("Install the live link?", `<p class="mute">Adds a folder named CalradiaLive to the game's Modules. It only reads the campaign and writes one file in your Documents. Close the game first.</p>`, "Install", () => live(true));
-  const live = async on => { const r = await call("install_live", {on}); S.st.live_installed = r.installed; S.st.live_outdated = r.outdated; toast(on ? "Installed. Make sure it is ticked in the launcher." : "Removed"); route(); };
-  if ($("#lu")) $("#lu").onclick = () => ask("Update the live link?", `<p class="mute">Replaces the two files of CalradiaLive in the game's Modules. Close the game first.</p>`, "Update", () => live(true));
-};
-
 /* ---- People ---- */
 const single = h => !h.spouse || hero(h.spouse)?.dead;
 VIEWS.people = el => {
@@ -56,7 +37,7 @@ VIEWS["realms/parties"] = el => {
   table($("#pa"), "parties", {rows: S.w.parties, sort: "troops", search: partyName, filters: [{k: "t", t: "All kinds", o: uniq(S.w.parties.map(p => p.kind)), f: (p, v) => p.kind === v}, {k: "k", t: "All kingdoms", o: S.w.kingdoms.filter(k => !k.eliminated).map(k => [k.id, k.name]), f: (p, v) => clan(p.clan)?.kingdom == v}], cols: [{k: "n", t: "Party", v: partyName}, {k: "kind", t: "Kind"}, {k: "k", t: "Kingdom", v: p => kingdom(clan(p.clan)?.kingdom)?.name, h: p => realm(clan(p.clan)?.kingdom)}, {k: "troops", t: "Troops", r: 1}, {k: "wounded", t: "Wounded", r: 1}, {k: "in", t: "At", v: p => sett(p.in)?.name, h: p => settLink(p.in)}, {k: "target", t: "Heading to", v: p => sett(p.target)?.name, h: p => settLink(p.target)}, {k: "army", t: "Army", v: p => p.army ? "Yes" : ""}], open: p => guard(OPEN.party)(p.id)});
 };
 VIEWS.chronicle = el => {
-  el.innerHTML = head("Chronicle"); if (!S.w) { el.innerHTML += needSave(); return; }
+  el.innerHTML = head("Chronicle", CH_TABS, "chronicle"); if (!S.w) { el.innerHTML += needSave(); return; }
   el.innerHTML += `<div id="ch"></div>`;
   table($("#ch"), "log", {rows: S.w.log, sort: "t", search: l => l.text, filters: [{k: "k", t: "All events", o: uniq(S.w.log.map(l => l.kind)).map(k => [k, words(k)]), f: (l, v) => l.kind === v}], cols: [{k: "t", t: "Date", r: 0, v: l => -l.t, h: l => esc(l.date)}, {k: "text", t: "Event"}, {k: "kind", t: "Kind", v: l => words(l.kind)}]});
 };
