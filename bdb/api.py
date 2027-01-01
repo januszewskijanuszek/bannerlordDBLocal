@@ -6,7 +6,7 @@ from pathlib import Path
 
 import requests
 
-from . import livelink, paths
+from . import health, livelink, paths
 from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
@@ -58,6 +58,18 @@ class Backend:
         threading.Thread(target=self._watch, daemon=True).start()
         if not self.error:
             threading.Thread(target=self._pictures.warm, daemon=True).start()
+            threading.Thread(target=self._after_update, daemon=True).start()
+
+    def _after_update(self):
+        """When the game has another version than last time, find out what no longer works and tell the page."""
+        last = self.store.settings().get("checked") or {}
+        if last.get("version") == self._version or self._stop.wait(8):
+            return
+        rows = health.run(self, last.get("counts")) if last else []
+        good = all(r["ok"] is not False for r in rows)
+        self.store.settings({"checked": {"version": self._version, "counts": health.counts(self.static) if good else last.get("counts")}})
+        if rows:
+            self.push("health", {"version": self._version, "was": last["version"], "rows": rows})
 
     def close(self):
         self._stop.set()

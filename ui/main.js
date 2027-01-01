@@ -104,7 +104,15 @@ function applyLive(d) {
   for (const [town, gold, market] of d.market || []) { const t = by.settlements.get(town); if (t) Object.assign(t, {gold, market: {...t.market, ...market}}); }
   S.live = d;
 }
+/* After a game update: a short word when all is well, otherwise a list of what no longer works. */
+function showHealth({version, was, rows}) {
+  const bad = rows.filter(r => r.ok === false);
+  if (!bad.length) return toast(`Bannerlord was updated to ${version}. Everything in this app still works.`);
+  ask(`Bannerlord was updated to ${version}`, `<p>These parts of the app do not work with it yet (your last version was ${esc(was)}):</p>${bad.map(r => `<div class="row sp" style="padding:4px 0;align-items:start;flex-wrap:nowrap"><b class="bad" style="white-space:nowrap">${esc(r.name)}</b><small class="mute" style="text-align:right">${esc(r.note)}</small></div>`).join("")}<p class="mute" style="margin-top:12px">Everything else still works: ${rows.filter(r => r.ok).map(r => esc(r.name)).join(", ") || "nothing could be confirmed"}.</p>`, "OK", () => {});
+  $("dialog [data-x]").remove();
+}
 window.onPush = (ev, d) => {
+  if (ev === "health") return showHealth(d);
   if (!S.w) return;
   if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }

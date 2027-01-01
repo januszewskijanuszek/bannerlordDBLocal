@@ -10,5 +10,8 @@ Desktop companion for Mount & Blade II: Bannerlord. Start it with `Calradia Comp
 - Your designs, builds, loadouts, armies and policy sets are stored in `userdata/`.
 - Needs `pip install -r requirements.txt`, Windows, and WebView2 (part of Windows 11).
 
+Run `python check.py` before each push and after a game update. In about half a minute it reads the game and a few saves, opens every page,
+and says what is broken. After a game update the app also checks itself and tells you what no longer works.
+
 `bdb/engine.py` calls the game's own libraries, `bdb/save.py` decodes saves, `bdb/world.py` interprets them,
 `mod/` is the optional in-game live link, `ui/` is the interface.
