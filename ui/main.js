@@ -3,9 +3,24 @@ let track = false;
 function route() {
   if (!S.st) return;
   const r = location.hash.slice(2) || "home", v = VIEWS[r] || VIEWS.home, old = $("#view"), el = old.cloneNode(false);  // a fresh node drops the last view's handlers
+  $$("main.old").forEach(x => x.remove());
   old.replaceWith(el);
   drawMenu();
   Promise.resolve().then(() => v(el)).catch(e => { console.error(e); el.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
+}
+/* Build the open page again behind the one on screen, then either carry the differences over (live values) or swap the two in one go (a new save). */
+async function renew(live) {
+  const stale = $$("main.old"); if (stale.length && live) return;               // still busy with the last one
+  stale.forEach(x => x.remove());
+  const v = VIEWS[location.hash.slice(2) || "home"] || VIEWS.home, old = $("#view"), el = old.cloneNode(false), y = old.scrollTop, t = $(".tw", old)?.scrollTop;
+  old.classList.add("old"); old.before(el);                                      // first in the document, so the page's own code finds its new parts
+  let ok = true; try { await Promise.resolve().then(() => v(el)); } catch (e) { ok = false; console.error(e); }
+  if (!el.isConnected || !old.isConnected) return old.remove();                 // the user went elsewhere meanwhile
+  if (live || !ok) { if (ok) patch(old, el); el.remove(); old.classList.remove("old"); return; }
+  const pics = new Map($$(".pic[data-pic] > img", old).map(i => [i.src, i]));    // pictures already on screen need no loading
+  for (const i of $$(".pic[data-pic] > img", el)) { const p = pics.get(i.src); if (p) { pics.delete(i.src); i.replaceWith(p); } }
+  el.scrollTop = old.scrollTop || y; if (t && $(".tw", el)) $(".tw", el).scrollTop = t;
+  old.remove();
 }
 /* Back for the main page. A view is its address plus what was picked on it; each entry also keeps how far it was scrolled. */
 const PICKS = {"politics": {get: () => [S.w && focus()?.sid, P.vote], set: ([r, v]) => { if (r !== (S.w && focus()?.sid)) P.on = null; P.realm = r; P.vote = v; }},
@@ -30,8 +45,8 @@ function goBack() {
 $("#back").onclick = goBack;
 document.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); } });
 for (const k of ["mousedown", "mouseup"]) addEventListener(k, e => { if (e.button === 3) { e.preventDefault(); if (k === "mouseup") goBack(); } });   // the mouse's own back button
-function setWorld(w) {
-  S.w = w; S.live = null; forgetPictures();
+function setWorld(w, same) {
+  forgetPictures(same && w.heroes); S.w = w; S.live = null;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
 }
@@ -87,7 +102,7 @@ function applyLive(d) {
 }
 window.onPush = (ev, d) => {
   if (!S.w) return;
-  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
+  if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); status(`Live: ${new Date().toLocaleTimeString()}`); refresh(true, d); }
   if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
   if (ev === "other") {
@@ -102,10 +117,9 @@ window.onPush = (ev, d) => {
 function refresh(live, d) {
   const r = location.hash.slice(2) || "home", a = document.activeElement;
   if (/^(smith|character|equipment|troops|heroes|encyclopedia|community)/.test(r) || $("dialog") || (a && a.closest?.("#view") && /INPUT|SELECT/.test(a.tagName))) return;
-  if (live && r === "map") return M.update?.();
+  if (r === "map") { if (!live) flags(); return M.update?.(); }
   if (live && !/^(home|people|realms)/.test(r) && !(r === "economy" && d.workshops) && !(/^economy/.test(r) && d.market)) return;
-  const y = $("#view").scrollTop, t = $(".tw")?.scrollTop; route();
-  setTimeout(() => { $("#view").scrollTop = y; if (t && $(".tw")) $(".tw").scrollTop = t; }, 0);
+  renew(live);
 }
 /* Search across everything */
 function find(q) {

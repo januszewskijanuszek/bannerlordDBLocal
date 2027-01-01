@@ -43,6 +43,7 @@ function table(el, id, {rows, cols, filters = [], open, sort, search = r => r.na
     filters.map((f, i) => `<select data-f="${i}" aria-label="${esc(f.t)}">${options(f.o, st.f[f.k], f.t)}</select>`).join("") + extra +
     `<span class="n"></span></div><div class="tw" style="max-height:${height || "calc(100vh - 210px)"}"><table><thead></thead><tbody></tbody></table></div>`;
   let shown = [];
+  el._table = {give: () => ({rows, cols, filters, open, search, shown}), take: t => ({rows, cols, filters, open, search, shown} = t)};   // for patch()
   const draw = () => {
     const c = cols.find(c => c.k === st.sort) || cols[0];
     const q = st.q.toLowerCase();
@@ -67,6 +68,21 @@ function table(el, id, {rows, cols, filters = [], open, sort, search = r => r.na
   };
   draw();
   return {draw, state: st};
+}
+
+/* Make the page on screen look like a freshly built one by touching only what differs, so nothing flickers, jumps or loses
+   the mouse. Only for live values: the numbers behind the buttons stay valid then, so the old buttons can stay too. */
+const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function patch(a, b) {
+  if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+  if (a._table && b._table) a._table.take(b._table.give());
+  if (a.dataset.hot != null && a.textContent !== b.textContent && !lessMotion.matches) a.animate([{color: "#ffd88a", textShadow: "0 0 12px #dca54c90"}, {}], {duration: 1400, easing: "ease-out"});
+  for (const {name, value} of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const {name} of [...a.attributes]) if (!b.hasAttribute(name) && !(name === "open" || (name === "src" && a.dataset.flag))) a.removeAttribute(name);
+  if (a.dataset.pic != null) return;                                            // the same picture: leave it be
+  const old = [...a.childNodes], now = [...b.childNodes];
+  now.forEach((n, i) => { const o = old[i]; if (!o) a.append(n); else if (o.nodeName === n.nodeName && o.id === n.id && o.dataset?.pic === n.dataset?.pic) patch(o, n); else o.replaceWith(n); });
+  old.slice(now.length).forEach(n => n.remove());
 }
 
 /* The side window. Pages opened from it are kept whole (contents, buttons, scroll position) so Back returns to them. */

@@ -1,12 +1,12 @@
 "use strict";
 /* Pictures of items and people. The game has no ready-made ones, so each is drawn here once from the game's own 3D model
    (bdb/pictures.py reads it) and kept on disk. A picture's place in the page is <span class="pic" data-pic="item:some_id">. */
-const PIC = {have: new Map(), ask: new Set(), draw: [], busy: false, gl: null};
+const PIC = {have: new Map(), old: new Map(), ask: new Set(), draw: [], busy: false, gl: null};
 const picKey = (kind, id) => `${kind}:${id}`;
 const picture = (kind, id, cls = "") => {
   if (id == null || id === "") return "";
-  const k = picKey(kind, id), url = PIC.have.get(k);
-  return `<span class="pic ${cls}${url === "" ? " none" : ""}" data-pic="${esc(k)}" aria-hidden="true">${url ? `<img src="${url}" alt="">` : ""}</span>`;
+  const k = picKey(kind, id), url = PIC.have.get(k) ?? PIC.old.get(k);
+  return `<span class="pic ${cls}${url === "" ? " none" : ""}" data-pic="${esc(k)}" aria-hidden="true">${url ? `<img src="${url}" alt="" decoding="sync">` : ""}</span>`;
 };
 /* An item's name with its small picture in front. html: the name, already escaped */
 const withIcon = (id, html) => `<span class="it">${picture("item", id)}<span>${html}</span></span>`;
@@ -17,18 +17,19 @@ const picSeen = new IntersectionObserver(rows => {
 }, {rootMargin: "120px"});
 new MutationObserver(list => {
   for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) for (const s of n.matches(".pic") ? [n] : n.querySelectorAll(".pic")) {
-    if (s.firstChild || s.classList.contains("none")) continue;
-    if (PIC.have.has(s.dataset.pic)) fillPicture(s, PIC.have.get(s.dataset.pic)); else picSeen.observe(s);
+    const k = s.dataset.pic; if (!k) continue;
+    if (!PIC.have.has(k)) picSeen.observe(s); else if (!s.firstChild && !s.classList.contains("none")) fillPicture(s, PIC.have.get(k));
   }
 }).observe(document.documentElement, {childList: true, subtree: true});
 
 function fillPicture(s, url) {
   s.classList.toggle("none", !url);
   if (!url) return s.replaceChildren();
-  const i = new Image(); i.alt = ""; i.src = url; s.replaceChildren(i);
+  if (s.firstChild?.src === url) return;
+  const i = new Image(); i.alt = ""; i.decoding = "sync"; i.src = url; s.replaceChildren(i);
 }
 function setPicture(k, url) {
-  PIC.have.set(k, url);
+  PIC.have.set(k, url); PIC.old.delete(k);
   for (const s of $$(`.pic[data-pic="${CSS.escape(k)}"]`)) fillPicture(s, url);
 }
 async function askPictures() {
@@ -56,9 +57,16 @@ async function drawPictures() {
   }
   PIC.busy = false;
 }
-/* Another save numbers people afresh and has its own crafted weapons. */
-function forgetPictures() {
+/* Another save numbers people afresh and has its own crafted weapons. people: everyone in a later save of the same campaign;
+   their last pictures stay up until it is known whether they look different now. */
+function forgetPictures(people) {
   PIC.age = {}; PIC.draw = [];
+  const last = k => PIC.have.get(k) ?? PIC.old.get(k), keep = new Map();
+  if (people) {
+    for (const h of people) { const was = S.sid.heroes.get(h.sid), url = was && last(picKey("hero", was.id)); if (url) keep.set(picKey("hero", h.id), url); }
+    for (const [k, url] of [...PIC.old, ...PIC.have]) if (url && k.startsWith("item:")) keep.set(k, url);
+  }
+  PIC.old = keep;
   for (const k of [...PIC.have.keys()]) if (k.startsWith("hero:") || (k.startsWith("item:") && !S.by.items?.has(k.slice(5)))) PIC.have.delete(k);
 }
 
