@@ -14,6 +14,7 @@ from .history import History, made
 from .mapart import MapArt
 from .notify import Notifier, to_front
 from .optimizer import optimize
+from .smithy import EASIEST, Smithy
 from .pictures import UNDYED, Pictures
 from .save import SaveError, read_metadata
 from .store import Store
@@ -355,7 +356,22 @@ class Backend:
     def optimize(self, request):
         self._search += 1
         mine = self._search
+        now = request.get("now")
+        if now:                                # only what can be made at this moment
+            who, have, _ = self._smithy().pick(now.get("smith"), now.get("stash"))
+            request = dict(request, have=have, max_difficulty=None if now.get("above") else max(EASIEST, who["skill"]))
         return optimize(self.engine, self.static["pieces"], self.static["templates"], request, lambda: self._search != mine)
+
+    def _smithy(self):
+        return Smithy(self.engine, self.static, self._w())
+
+    def smithy(self, smith=None, stash=False):
+        return self._smithy().view(smith, stash)
+
+    def makeable(self, smith=None, stash=False, above=False):
+        self._search += 1
+        mine = self._search
+        return self._smithy().make(smith, stash, above, lambda: self._search != mine)
 
     def cancel_optimize(self):
         self._search += 1
@@ -499,5 +515,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "history", "gold", "gold_settings", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
+       "cancel_optimize", "smithy", "makeable", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")

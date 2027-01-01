@@ -202,6 +202,20 @@ class Engine:
                 "missile_speed": w.MissileSpeed, "stack": w.MaxDataValue,
                 "swing_type": int(w.SwingDamageType), "thrust_type": int(w.ThrustDamageType)}
 
+    def weapon(self, id, made=None):
+        """Value, type and materials of a weapon made of parts; None for anything else. made: how a crafted one was designed."""
+        with self.lock:
+            self._use_culture()
+            i = self._item(made["template"], made["design"]) if made else self._known.get(id)
+            if i is None or i.WeaponDesign is None:
+                return None
+            mats = {}
+            for e in i.WeaponDesign.UsedPieces:
+                if e is not None and e.IsValid:
+                    for m in e.CraftingPiece.MaterialsUsed:
+                        mats[str(m.Item1)] = mats.get(str(m.Item1), 0) + m.Item2
+            return {"value": i.Value, "template": i.WeaponDesign.Template.StringId, "materials": mats}
+
     def validate(self, template, design):
         t = self.templates.get(template)
         if t is None:
@@ -228,7 +242,7 @@ class Engine:
             if it is None or it.Weapons is None or it.Weapons.Count == 0:
                 raise ValueError("These parts do not make a usable weapon")
             ws = list(it.Weapons)
-            mats = {}
+            mats = {"Charcoal": 1}                       # every weapon takes one
             for pid, _ in design:
                 if pid:
                     for m in self.pieces[pid].MaterialsUsed:
@@ -328,7 +342,7 @@ class Engine:
             b = p.BladeData
             out.append({"id": p.StringId, "name": self._s(p.Name), "slot": str(p.PieceType), "tier": p.PieceTier,
                         "culture": p.Culture.StringId if p.Culture else None, "length": round(p.Length * 100, 1),
-                        "weight": round(p.Weight, 2), "cost": p.CraftingCost, "given": bool(p.IsGivenByDefault),
+                        "weight": round(p.Weight, 2), "cost": p.CraftingCost, "given": bool(p.IsGivenByDefault), "empty": bool(p.IsEmptyPiece),
                         "swing": round(b.SwingDamageFactor, 2) if b else 0, "thrust": round(b.ThrustDamageFactor, 2) if b else 0,
                         "swing_type": str(b.SwingDamageType) if b else "", "thrust_type": str(b.ThrustDamageType) if b else "",
                         "materials": {str(m.Item1): m.Item2 for m in p.MaterialsUsed}})
@@ -367,7 +381,7 @@ class Engine:
             return self.look(i) if i is not None else None
 
     def _cat_items(self):
-        out, self.looks = [], {}
+        out, self.looks, self._known = [], {}, {}
         for i in self._list(self.C.ItemObject):
             if i.Name is None:
                 continue
@@ -377,7 +391,7 @@ class Engine:
                  "civilian": bool(i.IsCivilian), "food": bool(i.IsFood)}
             if i.ItemCategory:
                 r["category"] = i.ItemCategory.StringId
-            self.looks[r["id"]] = self.look(i)
+            self.looks[r["id"]], self._known[r["id"]] = self.look(i), i
             a, h = i.ArmorComponent, i.HorseComponent
             if a:
                 r.update(head=a.HeadArmor, body=a.BodyArmor, leg=a.LegArmor, arm=a.ArmArmor, material=str(a.MaterialType),

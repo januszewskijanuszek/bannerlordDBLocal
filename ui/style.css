@@ -133,3 +133,6 @@ td .it{margin:-5px 0}.sizing{cursor:ew-resize;user-select:none}.row>span>a>.it,.
 .line>div{position:absolute;inset:0}#gwhat a,.gside .tabs a{cursor:pointer}.gwords{display:grid;gap:4px 28px;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));margin-top:14px}.gwords p{margin:0;display:flex;gap:8px;align-items:baseline}.gwords small{margin-left:auto}
 .gopt{padding:4px 0 4px 16px;flex-wrap:nowrap}.gopt.top{padding:12px 0 4px;font-weight:600}.gopt select{width:130px;flex:none}
 @media(max-width:1180px){.gbody{grid-template-columns:150px minmax(0,1fr)}}
+
+/* smithy */
+.heed{color:#e0b04a;margin:8px 0 0}

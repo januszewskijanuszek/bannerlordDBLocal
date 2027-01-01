@@ -1,8 +1,8 @@
 "use strict";
-const SLOT = ["Blade", "Guard", "Handle", "Pommel"], SMITH_TABS = [["smith", "Generator"], ["smith/forge", "Forge"], ["smith/parts", "Parts"], ["smith/library", "Library"]];
+const SLOT = ["Blade", "Guard", "Handle", "Pommel"], SMITH_TABS = [["smith", "Generator"], ["smith/forge", "Forge"], ["smith/make", "What I can make"], ["smith/smelt", "Smelting"], ["smith/parts", "Parts"], ["smith/library", "Library"]];
 const F = {template: "TwoHandedSword", design: null, slot: 0, name: "", id: null, usage: null, pinned: null, out: null};
 const STAT = [["swing_damage", "Swing damage", 200], ["swing_speed", "Swing speed", 130], ["thrust_damage", "Thrust damage", 150], ["thrust_speed", "Thrust speed", 130], ["length", "Reach", 300], ["handling", "Handling", 130]];
-const MATERIAL = {Iron1: "Crude iron", Iron2: "Wrought iron", Iron3: "Iron", Iron4: "Steel", Iron5: "Fine steel", Iron6: "Thamaskene steel", Wood: "Hardwood"};
+const MATERIAL = {Iron1: "Crude iron", Iron2: "Wrought iron", Iron3: "Iron", Iron4: "Steel", Iron5: "Fine steel", Iron6: "Thamaskene steel", Wood: "Hardwood", Charcoal: "Charcoal"};
 const tpl = id => S.by.templates.get(id), piece = id => S.by.pieces.get(id);
 const slotName = (t, i) => i === 0 && /Axe|Mace/.test(t) ? "Head" : i === 2 ? "Grip / shaft" : SLOT[i];
 const partsFor = (t, i) => tpl(t).pieces.map(piece).filter(p => p && p.slot === SLOT[i]).sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
@@ -72,7 +72,7 @@ function pasteDesign(then) {
   ask("Paste a design", `<p class="mute">Paste design text copied from this app or from a friend. It starts with &lt;CraftedItem.</p><textarea aria-label="Design text"></textarea>`, "Load", async d => then(await call("parse_code", {text: $("textarea", d).value})));
 }
 
-const G = {template: "TwoHandedSword", goals: {swing_damage: 2, swing_speed: 1, length: 1}, limits: {}, max_tier: 5, count: 15, open: false, resize: true, res: null, busy: false};
+const G = {template: "TwoHandedSword", goals: {swing_damage: 2, swing_speed: 1, length: 1}, limits: {}, max_tier: 5, count: 15, open: false, now: false, resize: true, res: null, busy: false};
 const GOAL = [["swing_damage", "Swing damage"], ["swing_speed", "Swing speed"], ["thrust_damage", "Thrust damage"], ["thrust_speed", "Thrust speed"], ["length", "Reach"], ["handling", "Handling"], ["value", "Sale value"], ["missile_speed", "Missile speed"], ["stack", "Stack size"]];
 VIEWS.smith = el => {
   const thrown = /Throwing|Javelin/.test(G.template), goals = GOAL.filter(([k]) => thrown || !/missile|stack/.test(k));
@@ -83,6 +83,7 @@ VIEWS.smith = el => {
     <h3>Parts</h3><label class="field"><span>Highest part tier</span><select id="gm">${options([1, 2, 3, 4, 5], G.max_tier)}</select></label>
     <p><label><input type="checkbox" id="gs" ${G.resize ? "checked" : ""}>Resize parts</label></p>
     <p><label class="${S.w ? "" : "mute"}"><input type="checkbox" id="go" ${G.open && S.w ? "checked" : ""} ${S.w ? "" : "disabled"}>Only parts unlocked in my save</label></p>
+    <p><label class="${S.w ? "" : "mute"}" title="Your unlocked parts, the materials your party carries, and your smithing level"><input type="checkbox" id="gn" ${G.now && S.w ? "checked" : ""} ${S.w ? "" : "disabled"}>Only what I can make now</label></p>
     <button class="pri" id="gg" style="width:100%">${G.busy ? "Forging…" : "Find best weapons"}</button></div><div id="gres"></div></div>`;
   const show = () => {
     const r = G.res;
@@ -105,12 +106,13 @@ VIEWS.smith = el => {
     if (t.id === "gm") G.max_tier = +t.value;
     if (t.id === "gs") G.resize = t.checked;
     if (t.id === "go") G.open = t.checked;
+    if (t.id === "gn") G.now = t.checked;
     if (t.dataset.lim) { const l = G.limits[t.dataset.lim] ||= [null, null]; l[t.dataset.e] = t.value === "" ? null : +t.value; }
   };
   $("#gg").onclick = guard(async () => {
     if (G.busy) return;
     G.busy = true; $("#gg").textContent = "Forging…"; $("#gg").disabled = true;
-    try { G.res = await call("optimize", {request: {template: G.template, goals: G.goals, limits: G.limits, max_tier: G.max_tier, resize: G.resize, count: G.count, unlocked: G.open && S.w ? S.w.summary.unlocked[G.template] || [] : null}}); }
+    try { G.res = await call("optimize", {request: {template: G.template, goals: G.goals, limits: G.limits, max_tier: G.max_tier, resize: G.resize, count: G.count, now: G.now && S.w ? {} : null, unlocked: (G.open || G.now) && S.w ? S.w.summary.unlocked[G.template] || [] : null}}); }
     finally { G.busy = false; const b = $("#gg"); if (b) { b.textContent = "Find best weapons"; b.disabled = false; } }
     show();
   });
