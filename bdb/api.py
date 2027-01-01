@@ -7,7 +7,7 @@ from pathlib import Path
 
 import requests
 
-from . import alerts, gold, health, livelink, paths
+from . import alerts, gold, health, livelink, paths, update
 from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
@@ -34,6 +34,8 @@ class Backend:
         self._notes = Notifier("Calradia Companion", self._clicked)
         self._since = self._day = None   # when tracking began, and the last day it wrote down
         self.push = lambda event, data: None
+        self.window = None
+        self._updater = update.Updater()
         self.engine = self.static = self.schema = self.world = None
         self.save_path = None
         self.error = None
@@ -387,6 +389,40 @@ class Backend:
                 self._roads = {}
         return Planner(self._w(), self.static, self.engine.perk_bonus, self._roads, speed, gold).plan(stops, per, lambda: self._search != mine)
 
+    # --- the app itself ----------------------------------------------------------
+    def update_check(self):
+        try:
+            return self._updater.check()
+        except (requests.RequestException, KeyError, TypeError, AttributeError):
+            raise ValueError("Could not reach GitHub to look for a new version") from None
+
+    def update_install(self):
+        """Fetch the update and start again with it."""
+        try:
+            self._updater.download(lambda done, all: self.push("update", {"done": done, "all": all}))
+        except requests.RequestException:
+            raise ValueError("The download broke off. The version you have stays. Try again.") from None
+        self._updater.restart()
+        threading.Timer(0.3, self.window.destroy).start()
+        return True
+
+    def _ask_file(self, save):
+        import webview
+        kinds = ("Calradia Companion (*.zip)",)
+        r = self.window.create_file_dialog(webview.FileDialog.SAVE if save else webview.FileDialog.OPEN, save_filename="Calradia Companion backup.zip" if save else "", file_types=kinds)
+        return (r if isinstance(r, str) else r[0]) if r else None
+
+    def export_data(self):
+        to = self._ask_file(True)
+        return to and {"file": Path(to).name, "count": update.pack_up(paths.USERDATA, to)}
+
+    def import_data(self):
+        source = self._ask_file(False)
+        if not source:
+            return None
+        with self.store.lock:
+            return update.unpack(source, paths.USERDATA)
+
     def cancel_optimize(self):
         self._search += 1
 
@@ -529,5 +565,5 @@ class Backend:
 
 
 API = ("static_data", "saves", "open_save", "history", "gold", "gold_settings", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
-       "cancel_optimize", "smithy", "makeable", "trade_routes", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
+       "cancel_optimize", "smithy", "makeable", "trade_routes", "update_check", "update_install", "export_data", "import_data", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")

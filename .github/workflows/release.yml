@@ -1,0 +1,75 @@
+# Every change on master that touches the app becomes an update for everyone who installed it.
+name: Release
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch what is published now
+        run: |
+          New-Item -ItemType Directory old | Out-Null
+          gh release view app *> $null
+          if ($LASTEXITCODE -eq 0) { gh release download app -D old -p "*.zip" -p files.json }
+          exit 0
+      - name: Put the app together
+        id: build
+        run: |
+          python setup/build.py out --commit $env:GITHUB_SHA --packs old
+          if ($LASTEXITCODE) { exit 1 }
+          $new = (Get-Content out/tree/files.json -Raw | ConvertFrom-Json -AsHashtable).version
+          $was = if (Test-Path old/files.json) { (Get-Content old/files.json -Raw | ConvertFrom-Json -AsHashtable).version }
+          "changed=$(if ($new -ne $was) { 'yes' } else { 'no' })" >> $env:GITHUB_OUTPUT
+      - name: Make the installer
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DTree=$PWD\out\tree" "/O$PWD\out" setup\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it, try it, remove it
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          $to = "$env:RUNNER_TEMP\installed"
+          Start-Process out\Calradia.Companion.Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$to`"" -Wait
+          $p = Start-Process "$to\Calradia Companion.exe" "--selftest `"$env:RUNNER_TEMP\said.txt`"" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\said.txt"
+          if ($p.ExitCode) { exit 1 }
+          Start-Process "$to\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 3
+          if (Test-Path "$to\app") { throw "Something was left behind" }
+      - name: Publish
+        if: steps.build.outputs.changed == 'yes'
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release view app *> $null
+          if ($LASTEXITCODE) {
+            gh release create app --target $env:GITHUB_SHA --title "Calradia Companion" --notes "Download **Calradia.Companion.Setup.exe** and run it. The other files are parts that installed copies fetch when they update."
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          foreach ($z in Get-ChildItem out/packs) {
+            if (-not (Test-Path "old/$($z.Name)")) { gh release upload app $z.FullName; if ($LASTEXITCODE) { exit 1 } }
+          }
+          gh release upload app out/Calradia.Companion.Setup.exe --clobber
+          if ($LASTEXITCODE) { exit 1 }
+          # last, as installed copies go by this file
+          gh release upload app out/tree/files.json --clobber
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($z in Get-ChildItem old/*.zip) {
+            if (-not (Test-Path "out/packs/$($z.Name)")) { gh release delete-asset app $z.Name -y }
+          }

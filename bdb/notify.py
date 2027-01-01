@@ -98,7 +98,7 @@ class Notifier:
         self._hwnd = user.CreateWindowExW(0, c.name, self.name, 0, 0, 0, 0, 0, None, None, inst, None)
         if self._hwnd:
             d = self._data(7)
-            d.icon = user.LoadIconW(None, 32512)
+            d.icon = user.LoadIconW(kernel.GetModuleHandleW(None), 32512) or user.LoadIconW(None, 32512)      # the .exe's own, when it has one
             if not shell.Shell_NotifyIconW(0, ctypes.byref(d)):
                 user.DestroyWindow(self._hwnd)
                 self._hwnd = None

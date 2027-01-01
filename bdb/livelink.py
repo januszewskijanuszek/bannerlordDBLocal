@@ -25,7 +25,7 @@ def installed(game):
 def outdated(game):
     """True when the copy in the game folder is older than the one this app would install."""
     f = target(game) / "SubModule.xml"
-    return f.exists() and f.read_bytes() != (paths.APP / "mod" / "SubModule.xml").read_bytes()
+    return f.exists() and f.read_bytes().split() != (paths.APP / "mod" / "SubModule.xml").read_bytes().split()
 
 
 def ticked():

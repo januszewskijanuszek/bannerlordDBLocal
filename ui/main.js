@@ -115,6 +115,7 @@ function showHealth({version, was, rows}) {
 }
 window.onPush = (ev, d) => {
   if (ev === "health") return showHealth(d);
+  if (ev === "update") return updateProgress(d);
   if (!S.w) return;
   if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
@@ -216,6 +217,7 @@ async function start() {
     S.by.sclans = index(st.clans); S.by.skingdoms = index(st.kingdoms);
     for (const t of st.troops) t.armor = t.sets.length ? Math.round(t.sets.reduce((n, s) => n + avg(s), 0) / t.sets.length) : 0;
     $("#ver").textContent = `Bannerlord ${st.version}`;
+    lookForUpdate();
     if (st.warnings.length) console.warn(st.warnings);
     markView(); route();
     const l = await listSaves(), want = l.find(s => s.file === st.settings.save) || l[0];
