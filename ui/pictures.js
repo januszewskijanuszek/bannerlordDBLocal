@@ -59,16 +59,16 @@ async function drawPictures() {
 /* Another save numbers people afresh and has its own crafted weapons. */
 function forgetPictures() {
   PIC.age = {}; PIC.draw = [];
-  for (const k of [...PIC.have.keys()]) if (k.startsWith("hero:") || !S.by.items?.has(k.slice(5))) PIC.have.delete(k);
+  for (const k of [...PIC.have.keys()]) if (k.startsWith("hero:") || (k.startsWith("item:") && !S.by.items?.has(k.slice(5)))) PIC.have.delete(k);
 }
 
 /* ---- drawing ---- */
 const PIC_VS = `#version 300 es
 in vec3 pos; in vec3 normal; in vec4 tangent; in vec2 uv;
-uniform mat3 turn; uniform vec4 fit; uniform vec2 depth; uniform float near;
+uniform mat3 turn; uniform vec3 place; uniform vec4 fit; uniform vec2 depth; uniform float near;
 out vec3 vN; out vec4 vT; out vec2 vUv; out vec3 vP;
 void main() {
-  vec3 p = turn * pos; vP = p; vN = turn * normal; vT = vec4(turn * tangent.xyz, tangent.w); vUv = uv;
+  vec3 p = turn * (pos * place.xxy + vec3(0., 0., place.z)); vP = p; vN = turn * normal; vT = vec4(turn * tangent.xyz, tangent.w); vUv = uv;
   float w = near > 0. ? 1. - (p.z - depth.x) / near : 1.;
   gl_Position = vec4((p.xy - fit.xy) * fit.zw, -(p.z - depth.x) * depth.y * w, w);
 }`;
@@ -77,7 +77,7 @@ precision highp float;
 in vec3 vN; in vec4 vT; in vec2 vUv; in vec3 vP;
 uniform sampler2D m0, m1, m2, m3, m4;
 uniform vec4 has; uniform float has4; uniform int role; uniform bool metal, dye, soft; uniform float cut, old;
-uniform vec3 tint, dyeA, dyeB;
+uniform vec3 tint, dyeA, dyeB, glow;
 out vec4 color;
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 room(vec3 d, float rough) {
@@ -121,6 +121,7 @@ void main() {
   }
   vec3 F = F0 + (max(vec3(1. - rough), F0) - F0) * pow(1. - nv, 5.);
   c += F * room(reflect(-V, N), rough) * ao;
+  c += glow * pow(1. - nv, 1.6);
   c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .95); c = c * (2.1 * c + .2) / (c * (2.05 * c + .75) + .3);
   float al = soft ? a.a / max(cut, .01) : 1.;
   color = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * al, al);
@@ -129,11 +130,16 @@ const PIC_SIZE = 1024;
 function picContext() {
   if (PIC.gl && !PIC.gl.isContextLost()) return PIC.gl;
   const c = document.createElement("canvas"); c.width = c.height = PIC_SIZE;
-  const gl = c.getContext("webgl2", {alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true});
+  Object.assign(PIC, glStart(c));
+  return PIC.gl;
+}
+/* A canvas made ready for drawing models: {gl, u: its settings, formats, aniso} */
+function glStart(c) {
+  const x = {}, gl = c.getContext("webgl2", {alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true});
   if (!gl) throw new Error("3D drawing is not available");
   const s3 = gl.getExtension("WEBGL_compressed_texture_s3tc"), bp = gl.getExtension("EXT_texture_compression_bptc"), rg = gl.getExtension("EXT_texture_compression_rgtc");
-  PIC.formats = {DXT1: s3?.COMPRESSED_RGBA_S3TC_DXT1_EXT, DXT3: s3?.COMPRESSED_RGBA_S3TC_DXT3_EXT, DXT5: s3?.COMPRESSED_RGBA_S3TC_DXT5_EXT, BC7: bp?.COMPRESSED_RGBA_BPTC_UNORM_EXT, BC4: rg?.COMPRESSED_RED_RGTC1_EXT, BC5: rg?.COMPRESSED_RED_GREEN_RGTC2_EXT};
-  PIC.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+  x.formats = {DXT1: s3?.COMPRESSED_RGBA_S3TC_DXT1_EXT, DXT3: s3?.COMPRESSED_RGBA_S3TC_DXT3_EXT, DXT5: s3?.COMPRESSED_RGBA_S3TC_DXT5_EXT, BC7: bp?.COMPRESSED_RGBA_BPTC_UNORM_EXT, BC4: rg?.COMPRESSED_RED_RGTC1_EXT, BC5: rg?.COMPRESSED_RED_GREEN_RGTC2_EXT};
+  x.aniso = gl.getExtension("EXT_texture_filter_anisotropic");
   const p = gl.createProgram();
   for (const [t, src] of [[gl.VERTEX_SHADER, PIC_VS], [gl.FRAGMENT_SHADER, PIC_FS]]) {
     const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
@@ -142,9 +148,10 @@ function picContext() {
   }
   ["pos", "normal", "tangent", "uv"].forEach((n, i) => gl.bindAttribLocation(p, i, n));
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-  gl.useProgram(p); PIC.u = new Proxy({}, {get: (o, n) => o[n] ??= gl.getUniformLocation(p, n)});
-  for (let i = 0; i < 5; i++) gl.uniform1i(PIC.u["m" + i], i);
-  return PIC.gl = gl;
+  gl.useProgram(p); x.u = new Proxy({}, {get: (o, n) => o[n] ??= gl.getUniformLocation(p, n)});
+  for (let i = 0; i < 5; i++) gl.uniform1i(x.u["m" + i], i);
+  gl.uniform3f(x.u.place, 1, 1, 0); x.gl = gl;
+  return x;
 }
 const bytesOf = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const floatsOf = s => new Float32Array(bytesOf(s).buffer);
@@ -154,7 +161,7 @@ const about = {x: a => [[1, 0, 0], [0, Math.cos(a), -Math.sin(a)], [0, Math.sin(
 const FACING = [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], SIDEWAYS = [[0, 1, 0], [0, 0, 1], [1, 0, 0]];   // models look along +y, z is up
 
 /* From which side a kind of item is shown. size: its extent along x, y, z */
-const LONG = /OneHanded|TwoHanded|Polearm|Thrown|Bow$|Crossbow|Arrows|Bolts|Bullets|Pistol|Musket|Sling$|Banner/;
+const LONG = /OneHanded|TwoHanded|Polearm|Thrown|Bow$|Crossbow|Arrows|Bolts|Bullets|Pistol|Musket|Sling$|Banner|PieceBlade|PieceHandle/;
 function poseOf(kind, size) {
   const turn = (m, yaw, pitch, roll = 0) => matMul(about.z(roll), matMul(about.x(pitch), matMul(about.y(yaw), m)));
   if (kind === "Banner") return turn(size[0] >= size[1] ? FACING : SIDEWAYS, .2, 0);
@@ -194,9 +201,37 @@ function followSkin(p, skin, reach) {
   }
 }
 
+const partOf = p => ({...p, pos: floatsOf(p.pos), normal: floatsOf(p.normal), tangent: floatsOf(p.tangent), uv: floatsOf(p.uv), index: new Uint16Array(bytesOf(p.index).buffer), rest: p.rest && floatsOf(p.rest)});
+/* Put a texture, or a model part, on the graphics card. free: gets what to call to take it off again. */
+function glTexture({gl, formats, aniso}, t, free) {
+  const x = gl.createTexture(), d = bytesOf(t.data), f = formats[t.format]; free.push(() => gl.deleteTexture(x));
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, x);
+  t.levels.forEach(([w, h, o, n], i) => {
+    const s = d.subarray(o, o + n);
+    if (f) gl.compressedTexImage2D(gl.TEXTURE_2D, i, f, w, h, 0, s);
+    else if (t.format === "R8G8B8A8_UNORM") gl.texImage2D(gl.TEXTURE_2D, i, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, s);
+    else if (t.format === "R8_UNORM") { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, i, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, s); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
+    else throw new Error("Unsupported texture " + t.format);
+  });
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, t.levels.length - 1);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  if (aniso) gl.texParameteri(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  return x;
+}
+function glMesh({gl}, p, free) {
+  p.vao = gl.createVertexArray(); gl.bindVertexArray(p.vao); free.push(() => gl.deleteVertexArray(p.vao));
+  [[p.pos, 3], [p.normal, 3], [p.tangent, 4], [p.uv, 2]].forEach(([d, n], i) => { const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0); });
+  const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, x); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, p.index, gl.STATIC_DRAW);
+}
+function glLook({gl, u}, p, tex, role) {
+  const on = i => p.maps[i] != null;
+  for (let i = 0; i < 5; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, on(i) ? tex[p.maps[i]] : null); }
+  gl.uniform4f(u.has, +on(0), +on(1), +on(2), +on(3)); gl.uniform1f(u.has4, +on(4)); gl.uniform1i(u.role, role); gl.uniform1i(u.metal, +p.metal); gl.uniform1i(u.dye, +(p.dye && on(1)));
+}
+
 function drawModel(m) {
   const gl = picContext(), u = PIC.u, person = m.view === "person", free = [];
-  const parts = m.parts.map(p => ({...p, pos: floatsOf(p.pos), normal: floatsOf(p.normal), tangent: floatsOf(p.tangent), uv: floatsOf(p.uv), index: new Uint16Array(bytesOf(p.index).buffer), rest: p.rest && floatsOf(p.rest)}));
+  const parts = m.parts.map(partOf);
   const skin = parts.find(p => p.role === "skin");
   for (const p of parts) {
     if (p.at || p.along !== undefined && (p.along !== 1 || p.across !== 1)) for (let i = 0; i < p.pos.length; i += 3) { p.pos[i] *= p.across; p.pos[i + 1] *= p.across; p.pos[i + 2] = p.pos[i + 2] * p.along + p.at; }
@@ -220,38 +255,17 @@ function drawModel(m) {
   gl.uniformMatrix3fv(u.turn, false, [0, 1, 2].flatMap(c => [0, 1, 2].map(r => T[r][c])));
   gl.uniform4f(u.fit, cx, cy, k, k); gl.uniform2f(u.depth, cz, .9 / deep); gl.uniform1f(u.near, person ? 1.8 : 0);
   gl.uniform3fv(u.dyeA, rgbOf(m.dyes[0])); gl.uniform3fv(u.dyeB, rgbOf(m.dyes[1]));
-  const tex = m.textures.map(t => {
-    const x = gl.createTexture(), d = bytesOf(t.data), f = PIC.formats[t.format]; free.push(() => gl.deleteTexture(x));
-    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, x);
-    t.levels.forEach(([w, h, o, n], i) => {
-      const s = d.subarray(o, o + n);
-      if (f) gl.compressedTexImage2D(gl.TEXTURE_2D, i, f, w, h, 0, s);
-      else if (t.format === "R8G8B8A8_UNORM") gl.texImage2D(gl.TEXTURE_2D, i, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, s);
-      else if (t.format === "R8_UNORM") { gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, i, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, s); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
-      else throw new Error("Unsupported texture " + t.format);
-    });
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, t.levels.length - 1);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    if (PIC.aniso) gl.texParameteri(gl.TEXTURE_2D, PIC.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-    return x;
-  });
-  const put = p => {
-    p.vao = gl.createVertexArray(); gl.bindVertexArray(p.vao); free.push(() => gl.deleteVertexArray(p.vao));
-    [[p.pos, 3], [p.normal, 3], [p.tangent, 4], [p.uv, 2]].forEach(([d, n], i) => { const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0); });
-    const x = gl.createBuffer(); free.push(() => gl.deleteBuffer(x)); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, x); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, p.index, gl.STATIC_DRAW);
-  };
+  const tex = m.textures.map(t => glTexture(PIC, t, free));
   const show = (p, soft) => {
-    const on = i => p.maps[i] != null;
-    for (let i = 0; i < 5; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, on(i) ? tex[p.maps[i]] : null); }
-    const strands = /hair|beard|brow/.test(p.role), role = p.role === "skin" || p.role === "body" ? 1 : p.role === "eyes" ? 2 : strands ? 3 : 0;
-    gl.uniform4f(u.has, +on(0), +on(1), +on(2), +on(3)); gl.uniform1f(u.has4, +on(4)); gl.uniform1i(u.role, role); gl.uniform1i(u.metal, +p.metal); gl.uniform1i(u.dye, +(p.dye && on(1)));
+    const strands = /hair|beard|brow/.test(p.role);
+    glLook(PIC, p, tex, p.role === "skin" || p.role === "body" ? 1 : p.role === "eyes" ? 2 : strands ? 3 : 0);
     gl.uniform1i(u.soft, +soft); gl.uniform1f(u.cut, strands ? .6 : p.test ? .4 : 0); gl.uniform1f(u.old, p.old || 0); gl.uniform3fv(u.tint, p.tint || [1, 1, 1]);
     if (p.role === "brow" || p.role === "beard") { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -4); }
     else if (p.role === "body") { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0, 60000); }          // skin stays under the clothes
     else gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindVertexArray(p.vao); gl.drawElements(gl.TRIANGLES, p.index.length, gl.UNSIGNED_SHORT, 0);
   };
-  parts.forEach(put); gl.disable(gl.BLEND);
+  parts.forEach(p => glMesh(PIC, p, free)); gl.disable(gl.BLEND);
   for (const p of parts) show(p, false);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
   for (const p of parts) if (/hair|beard|brow/.test(p.role)) show(p, true);

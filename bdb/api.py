@@ -83,7 +83,7 @@ class Backend:
             return Banners(self.game, paths.USERDATA / "banners").urls(w.banners())
 
     def _look(self, key):
-        """What has to be drawn for a picture: "item:<id>" or "hero:<id>"; None when there is nothing to draw."""
+        """What has to be drawn for a picture: "item:<id>", "piece:<id>" or "hero:<id>"; None when there is nothing to draw."""
         kind, _, id = str(key).partition(":")
         w = self.world
         if kind == "item":
@@ -95,6 +95,8 @@ class Backend:
                 except (ValueError, KeyError):
                     look = None
             return look if look and look["meshes"] else None
+        if kind == "piece":
+            return self.engine.piece_look(id)
         face = w.face(int(id)) if w and kind == "hero" else None
         if not face:
             return None
@@ -120,6 +122,10 @@ class Backend:
     def picture_save(self, file, picture):
         """Keep a drawn picture, so it is drawn only once."""
         self._pictures.keep(file, picture)
+
+    def forge_settings(self, ruler, spin):
+        """Remember how the forge shows weapons."""
+        self.store.settings({"forge": {"ruler": bool(ruler), "spin": bool(spin)}})
 
     def drawer_settings(self, width):
         """Remember how wide the side window is."""
@@ -315,4 +321,4 @@ class Backend:
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
        "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "install_live", "map_art", "banners", "map_settings", "menu_settings",
-       "pictures", "picture_model", "picture_save", "drawer_settings")
+       "pictures", "picture_model", "picture_save", "drawer_settings", "forge_settings")

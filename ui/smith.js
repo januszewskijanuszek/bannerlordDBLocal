@@ -10,25 +10,6 @@ const isOpen = (t, p) => p.given || !S.w || (S.w.summary.unlocked[t] || []).incl
 const freshDesign = t => SLOT.map((s, i) => tpl(t).slots.includes(s) ? [partsFor(t, i)[0]?.id || null, 100] : [null, 100]);
 const describeDesign = d => `${tpl(d.template)?.name || d.template}`;
 
-/* A plain side view of the weapon, drawn from the positions the game computed. */
-function drawWeapon(template, geo, design) {
-  if (!geo?.length) return "";
-  const lo = Math.min(...geo.map(g => g.from)), hi = Math.max(...geo.map(g => g.to)), len = Math.max(.3, hi - lo), k = 860 / Math.max(len, 1.1), x = v => 20 + (v - lo) * k;
-  const g = Object.fromEntries(geo.map(p => [p.slot, p])), axe = /Axe/.test(template), mace = /Mace/.test(template), pole = /Polearm|Pike|Javelin/.test(template);
-  let s = "";
-  const h = g.Handle, b = g.Blade;
-  if (h) s += `<rect x="${x(h.from)}" y="${60 - (pole ? 3 : 5)}" width="${Math.max(4, (h.to - h.from) * k)}" height="${pole ? 6 : 10}" rx="3" fill="#7a5c3e"/>`;
-  if (b) {
-    const a = x(b.from), z = x(b.to), w = z - a;
-    if (axe) { const c = z - Math.min(w, 50); s += `<path d="M${c} 54 Q${c + 8} 24 ${c - 6} 12 Q${z + 14} 26 ${z} 60 L${c} 66Z" fill="#b9bec8"/>`; }
-    else if (mace) s += `<rect x="${z - Math.min(w, 46)}" y="42" width="${Math.min(w, 46)}" height="36" rx="8" fill="#b9bec8"/>`;
-    else { const t = pole ? 9 : 10, tip = Math.min(w * .3, 60); s += `<path d="M${a} ${60 - t} L${z - tip} ${60 - t * .85} L${z} 60 L${z - tip} ${60 + t * .85} L${a} ${60 + t}Z" fill="#b9bec8"/><path d="M${a} 60 L${z - tip} 60" stroke="#8a909c" stroke-width="2"/>`; }
-  }
-  if (g.Guard) s += `<rect x="${(x(g.Guard.from) + x(g.Guard.to)) / 2 - 5}" y="${pole ? 48 : 30}" width="10" height="${pole ? 24 : 60}" rx="4" fill="#dca54c"/>`;
-  if (g.Pommel && design[3][0]) s += `<circle cx="${x((g.Pommel.from + g.Pommel.to) / 2)}" cy="60" r="${pole ? 6 : 10}" fill="#dca54c"/>`;
-  return `<svg class="blade" viewBox="0 0 900 120" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Side view of the weapon">${s}</svg>`;
-}
-
 function loadDesign(d, go = true) {
   Object.assign(F, {template: d.template, design: d.design.map(x => [...x]), name: d.name || "", usage: null, slot: 0});
   if (go) location.hash = "#/smith/forge";
@@ -36,12 +17,16 @@ function loadDesign(d, go = true) {
 
 VIEWS["smith/forge"] = async el => {
   F.design ||= freshDesign(F.template);
-  el.innerHTML = head("Smithing", SMITH_TABS, "smith/forge") + `<div class="two"><div><div class="card">
-    <label class="field"><span>Weapon type</span><select id="ft">${options(S.st.templates.map(t => [t.id, t.name]), F.template)}</select></label><div id="fslots"></div></div>
-    <div id="flib" style="margin-top:14px"></div></div><div><div class="card" id="fout"></div><div id="fparts" style="margin-top:14px"></div></div></div>`;
+  el.innerHTML = head("Smithing", SMITH_TABS, "smith/forge") + `<div class="stage" id="fst" tabindex="0" role="img" aria-label="The weapon in 3D. Arrow keys turn it, plus and minus zoom."><div class="stop"><div><select id="ft" aria-label="Weapon type">${options(S.st.templates.map(t => [t.id, t.name]), F.template)}</select><h2 id="fname"></h2></div>
+      <div class="row">${[["ruler", "Ruler", "Measure the reach, from the hand to the tip"], ["apart", "Take apart", "Pull the parts away from each other"], ["spin", "Spin", "Keep turning"]].map(([k, n, tip]) => `<button class="switch" role="switch" data-sw="${k}" aria-checked="${!!F3[k]}" title="${tip}"><i></i>${n}</button>`).join("")}</div></div>
+      <small class="shint">Drag to turn, scroll to zoom, click a part to change it, double-click to reset</small></div>
+    <div class="fslots" id="fslots"></div>
+    <div class="forge"><div id="fparts"></div><div><div class="card" id="fout"></div><div id="flib" style="margin-top:14px"></div></div></div>`;
   const slots = () => $("#fslots").innerHTML = F.design.map(([id, size], i) => !tpl(F.template).slots.includes(SLOT[i]) ? "" :
-    `<div class="slot ${F.slot === i ? "on" : ""}" data-slot="${i}"><div class="row sp"><small>${esc(slotName(F.template, i))}</small><small>Tier ${piece(id)?.tier ?? "–"}</small></div>${esc(piece(id)?.name || "Choose a part")}
-     <div class="row" style="flex-wrap:nowrap;margin-top:4px"><input type="range" min="90" max="110" value="${size}" data-size="${i}" aria-label="${SLOT[i]} size"><span class="num" style="width:44px;text-align:right">${size}%</span></div></div>`).join("");
+    `<div class="slot ${F.slot === i ? "on" : ""}" data-slot="${i}">${picture("piece", id, "tile")}<div><div class="row sp"><small>${esc(slotName(F.template, i))}</small><small>Tier ${piece(id)?.tier ?? "–"}</small></div><b>${esc(piece(id)?.name || "Choose a part")}</b>
+     <div class="row" style="flex-wrap:nowrap;margin-top:4px"><input type="range" min="90" max="110" value="${size}" data-size="${i}" aria-label="${SLOT[i]} size"><span class="num" style="width:44px;text-align:right">${size}%</span></div></div></div>`).join("");
+  const select = i => { F.slot = i; stageGlow(SLOT[i]); slots(); parts(); };
+  stageOpen($("#fst"), s => select(SLOT.indexOf(s)));
   let ticket = 0;
   const update = async () => {
     const mine = ++ticket;
@@ -52,8 +37,9 @@ VIEWS["smith/forge"] = async el => {
     if (err) { $("#fout").innerHTML = `<p class="err">${esc(err)}</p>`; return; }
     const ui = F.usage != null && r.usages[F.usage] ? F.usage : r.main, u = r.usages[ui], p = F.pinned, d = (k, v) => p && p[k] != null && v !== p[k] ? ` <small class="${v > p[k] ? "good" : "bad"}">${v > p[k] ? "+" : ""}${num(v - p[k])}</small>` : "";
     const rows = STAT.filter(([k]) => u[k] > 0);
-    $("#fout").innerHTML = `<div class="row sp"><h2 style="margin:0">${esc(F.name || "Unnamed " + tpl(F.template).name.toLowerCase())}</h2><div class="row"><button data-a="pin">${p ? "Pin this instead" : "Pin to compare"}</button>${p ? `<button data-a="unpin">Unpin</button>` : ""}<button data-a="copy">Copy design</button><button data-a="paste">Paste design</button></div></div>
-      ${drawWeapon(F.template, r.geometry, F.design)}
+    $("#fname").textContent = F.name || "Unnamed " + tpl(F.template).name.toLowerCase();
+    stageWeapon(r.geometry, u.length, p?.length);
+    $("#fout").innerHTML = `<div class="row sp"><h2 style="margin:0">Statistics</h2><div class="row"><button data-a="pin">${p ? "Pin this instead" : "Pin to compare"}</button>${p ? `<button data-a="unpin">Unpin</button>` : ""}<button data-a="copy">Copy design</button><button data-a="paste">Paste design</button></div></div>
       ${r.usages.length > 1 ? `<div class="tabs" style="display:inline-flex;margin-bottom:10px">${r.usages.map((x, i) => `<a data-use="${i}" class="${i === ui ? "on" : ""}">${esc(words(x.class))}${x.flags.includes("NotUsableWithOneHand") ? " (two hands)" : ""}</a>`).join("")}</div>` : ""}
       <div class="stats" style="margin:6px 0 14px"><div><small>Tier</small><span class="big">${num(r.tier)}</span>${d("tier", r.tier)}</div><div><small>Value</small><span class="big">${num(r.value)}</span>${d("value", r.value)}</div><div><small>Weight</small><span class="big">${num(r.weight)}</span>${d("weight", r.weight)}</div>
       ${u.missile_speed ? `<div><small>Missile speed</small><span class="big">${u.missile_speed}</span></div><div><small>Stack</small><span class="big">${u.stack}</span></div>` : ""}</div>
@@ -62,13 +48,13 @@ VIEWS["smith/forge"] = async el => {
   };
   const parts = () => {
     const i = F.slot, rows = partsFor(F.template, i);
-    table($("#fparts"), "fparts" + i, {rows, sort: "tier", height: "44vh", cols: [{k: "name", t: slotName(F.template, i) + " part", h: p => (p.id === F.design[i][0] ? "<b class='good'>● </b>" : "") + esc(p.name)}, {k: "tier", t: "Tier", r: 1}, ...(i === 0 ? [{k: "swing", t: "Swing ×", r: 1}, {k: "thrust", t: "Thrust ×", r: 1}] : []),
+    table($("#fparts"), "fparts" + i, {rows, sort: "tier", height: "60vh", cols: [{k: "name", t: slotName(F.template, i) + " part", h: p => `<span class="it">${picture("piece", p.id, "part")}<span>${p.id === F.design[i][0] ? "<b class='good'>● </b>" : ""}${esc(p.name)}</span></span>`}, {k: "tier", t: "Tier", r: 1}, ...(i === 0 ? [{k: "swing", t: "Swing ×", r: 1}, {k: "thrust", t: "Thrust ×", r: 1}] : []),
       {k: "length", t: "Length", r: 1}, {k: "weight", t: "Weight", r: 1}, {k: "culture", t: "Culture", v: p => cultureName(p.culture)}, ...(S.w ? [{k: "open", t: "Unlocked", v: p => isOpen(F.template, p) ? "Yes" : "No", h: p => isOpen(F.template, p) ? "Yes" : `<span class="mute">No</span>`}] : [])],
-      open: p => { F.design[i] = [p.id, F.design[i][1]]; slots(); update(); parts(); }});
+      open: p => { F.design[i] = [p.id, F.design[i][1]]; stageGlow(SLOT[i]); slots(); update(); parts(); }});
   };
   const all = () => { slots(); parts(); update(); };
   $("#ft").onchange = e => { Object.assign(F, {template: e.target.value, slot: 0, name: "", usage: null}); F.design = freshDesign(F.template); all(); };
-  $("#fslots").onclick = e => { const s = e.target.closest("[data-slot]"); if (s && e.target.type !== "range") { F.slot = +s.dataset.slot; slots(); parts(); } };
+  $("#fslots").onclick = e => { const s = e.target.closest("[data-slot]"); if (s && e.target.type !== "range") select(+s.dataset.slot); };
   $("#fslots").oninput = e => { const i = e.target.dataset.size; F.design[i][1] = +e.target.value; e.target.nextElementSibling.textContent = e.target.value + "%"; update(); };
   $("#fout").onclick = guard(async e => {
     const a = e.target.dataset.a;
@@ -137,8 +123,8 @@ VIEWS["smith/parts"] = el => {
   for (const t of S.st.templates) for (const p of t.pieces) (inT[p] ||= []).push(t.id);
   table($("#pt"), "parts", {rows: S.st.pieces.filter(p => inT[p.id]), sort: "name", filters: [{k: "t", t: "All weapon types", o: S.st.templates.map(t => [t.id, t.name]), f: (p, v) => inT[p.id].includes(v)}, {k: "s", t: "All slots", o: SLOT, f: (p, v) => p.slot === v}, {k: "tier", t: "All tiers", o: [1, 2, 3, 4, 5], f: (p, v) => p.tier == v}, {k: "c", t: "All cultures", o: uniq(S.st.pieces.map(p => p.culture)).map(c => [c, cultureName(c)]), f: (p, v) => p.culture === v},
     ...(S.w ? [{k: "o", t: "Locked and unlocked", o: [["y", "Unlocked"], ["n", "Locked"]], f: (p, v) => (inT[p.id].some(t => isOpen(t, p))) === (v === "y")}] : [])],
-    cols: [{k: "name", t: "Part"}, {k: "slot", t: "Slot"}, {k: "tier", t: "Tier", r: 1}, {k: "swing", t: "Swing ×", r: 1}, {k: "thrust", t: "Thrust ×", r: 1}, {k: "length", t: "Length", r: 1}, {k: "weight", t: "Weight", r: 1}, {k: "culture", t: "Culture", v: p => cultureName(p.culture)}, {k: "m", t: "Materials", v: p => Object.entries(p.materials).map(([m, n]) => `${n} ${MATERIAL[m] || m}`).join(", ")}],
-    open: p => drawer(`<h1>${esc(p.name)}</h1>${kv([["Slot", p.slot], ["Tier", p.tier], ["Length", num(p.length)], ["Weight", num(p.weight)], p.swing && ["Swing", `×${p.swing} ${esc(p.swing_type)}`], p.thrust && ["Thrust", `×${p.thrust} ${esc(p.thrust_type)}`], ["Culture", esc(cultureName(p.culture))]])}<h3>Fits</h3>${inT[p.id].map(t => `<span class="chip">${esc(tpl(t).name)}${S.w ? isOpen(t, p) ? " · unlocked" : " · locked" : ""}</span>`).join("")}`)});
+    cols: [{k: "name", t: "Part", h: p => `<span class="it">${picture("piece", p.id, "part")}<span>${esc(p.name)}</span></span>`}, {k: "slot", t: "Slot"}, {k: "tier", t: "Tier", r: 1}, {k: "swing", t: "Swing ×", r: 1}, {k: "thrust", t: "Thrust ×", r: 1}, {k: "length", t: "Length", r: 1}, {k: "weight", t: "Weight", r: 1}, {k: "culture", t: "Culture", v: p => cultureName(p.culture)}, {k: "m", t: "Materials", v: p => Object.entries(p.materials).map(([m, n]) => `${n} ${MATERIAL[m] || m}`).join(", ")}],
+    open: p => drawer(`<h1>${esc(p.name)}</h1>${picture("piece", p.id, "show")}${kv([["Slot", p.slot], ["Tier", p.tier], ["Length", num(p.length)], ["Weight", num(p.weight)], p.swing && ["Swing", `×${p.swing} ${esc(p.swing_type)}`], p.thrust && ["Thrust", `×${p.thrust} ${esc(p.thrust_type)}`], ["Culture", esc(cultureName(p.culture))]])}<h3>Fits</h3>${inT[p.id].map(t => `<span class="chip">${esc(tpl(t).name)}${S.w ? isOpen(t, p) ? " · unlocked" : " · locked" : ""}</span>`).join("")}`)});
 };
 
 VIEWS["smith/library"] = async el => {

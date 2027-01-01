@@ -248,7 +248,7 @@ class Engine:
                 continue
             p, k = self.pieces[pid], scale / 100
             at = piv[i] if piv[i] == piv[i] else 0
-            out.append({"slot": SLOTS[i], "from": round(at - p.DistanceToPreviousPiece * k, 4),
+            out.append({"slot": SLOTS[i], "id": pid, "at": round(at, 4), "along": k, "across": k if p.FullScale else 1, "from": round(at - p.DistanceToPreviousPiece * k, 4),
                         "to": round(at + p.DistanceToNextPiece * k, 4)})
         return out
 
@@ -355,6 +355,11 @@ class Engine:
             if h.HorseMaterialNames is not None and h.HorseMaterialNames.Count:
                 r["coat"] = h.HorseMaterialNames[0].Name
         return r
+
+    def piece_look(self, id):
+        """The model of one crafting part, on its own."""
+        p = self.pieces.get(id)
+        return {"kind": "Piece" + str(p.PieceType), "meshes": [[p.MeshName, 0, 1, 1]]} if p is not None and p.MeshName else None
 
     def crafted_look(self, template, design):
         with self.lock:

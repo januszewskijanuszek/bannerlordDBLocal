@@ -142,7 +142,7 @@ window.addEventListener("hashchange", () => { markView(); closeDrawer(); route()
 async function start() {
   try {
     const st = await call("static_data"), avg = s => Object.values(s).reduce((n, i) => { const x = S.by.items.get(i); return n + (x && x.type !== "HorseHarness" ? x.armor || 0 : 0); }, 0);
-    S.st = st; drawerWidth(st.settings.drawer || 400);
+    S.st = st; drawerWidth(st.settings.drawer || 400); Object.assign(F3, st.settings.forge);
     for (const k of ["items", "pieces", "templates", "skills", "perks", "policies", "buildings", "villages", "cultures", "troops", "wanderers", "lords", "settlements", "workshops"]) S.by[k] = index(st[k]);
     S.by.sclans = index(st.clans); S.by.skingdoms = index(st.kingdoms);
     for (const t of st.troops) t.armor = t.sets.length ? Math.round(t.sets.reduce((n, s) => n + avg(s), 0) / t.sets.length) : 0;
