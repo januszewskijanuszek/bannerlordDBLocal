@@ -150,6 +150,23 @@ namespace CalradiaLive
                 b.Append(first ? "[" : ",["); first = false;
                 b.Append(Q(c.StringId)).Append(',').Append(Q(c.Kingdom == null ? null : c.Kingdom.StringId)).Append(',').Append(N(c.Influence)).Append(']');
             }
+            b.Append("],\"wars\":[");
+            first = true;
+            IFaction side = Clan.PlayerClan.MapFaction;
+            foreach (Kingdom k in Kingdom.All)
+            {
+                if (k.IsEliminated || side == null || k == side || !side.IsAtWarWith(k)) continue;
+                b.Append(first ? "" : ","); first = false;
+                b.Append(Q(k.StringId));
+            }
+            b.Append("],\"raids\":[");
+            first = true;
+            foreach (Settlement s in Settlement.All)
+            {
+                if (!s.IsVillage || !s.IsUnderRaid || s.OwnerClan != Clan.PlayerClan) continue;
+                b.Append(first ? "[" : ",["); first = false;
+                b.Append(Q(s.StringId)).Append(',').Append(Q(s.Name.ToString())).Append(']');
+            }
             b.Append("],\"workshops\":[");
             first = true;
             foreach (Workshop w in me.OwnedWorkshops)

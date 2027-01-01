@@ -3,6 +3,7 @@
 const HM = {edit: false, drag: null, link: false};
 /* name: what the card is called when arranging. title and html get x: {m: the save's summary, me, k: kingdom, fiefs}. off: put away until asked for. */
 const CARDS = {
+  needs: {name: "Needs attention", title: () => `Needs attention${AL.list.length ? ` (${AL.list.length})` : ""}`, html: () => alertCard()},
   you: {name: "You", html: ({m, me}) => `${kv([["Character", heroLink(me.id)], ["Clan", clanLink(m.clan)], ["Kingdom", realm(m.kingdom)], ["Where", esc(me.where || "–")], ["Party", link("party", m.party, "Show troops and inventory")], ["Crafted weapons in this save", `<a href="#/smith/library">${num(m.crafted)}</a>`]])}`},
   since: {name: "Since the last save", html: () => lastCard()},
   trends: {name: "Trends", html: () => trendCard()},
@@ -17,7 +18,8 @@ const CARDS = {
 };
 /* Which cards are shown, in order, and which are put away. */
 function homeCards() {
-  const s = S.st.settings.home || {}, known = (s.order || []).filter(k => CARDS[k]), order = [...known, ...Object.keys(CARDS).filter(k => !known.includes(k))], away = new Set(s.away || []);
+  const s = S.st.settings.home || {}, known = (s.order || []).filter(k => CARDS[k]), order = [...known], away = new Set(s.away || []);
+  Object.keys(CARDS).forEach((k, i, all) => { if (!order.includes(k)) order.splice(i ? order.indexOf(all[i - 1]) + 1 : 0, 0, k); });   // a card that is new goes where it belongs
   for (const k of order) if (CARDS[k].off && !known.includes(k)) away.add(k);
   return {shown: order.filter(k => !away.has(k)), away: order.filter(k => away.has(k))};
 }

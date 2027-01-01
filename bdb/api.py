@@ -6,12 +6,13 @@ from pathlib import Path
 
 import requests
 
-from . import health, livelink, paths
+from . import alerts, health, livelink, paths
 from .banners import Banners
 from .engine import Engine
 from .gamedata import GameData
 from .history import History, made
 from .mapart import MapArt
+from .notify import Notifier, to_front
 from .optimizer import optimize
 from .pictures import UNDYED, Pictures
 from .save import SaveError, read_metadata
@@ -26,6 +27,8 @@ class Backend:
         self.store = Store(paths.USERDATA)
         self.past = History(paths.USERDATA / "history")
         self._past_lock = threading.Lock()
+        self.alerts, self._fresh = alerts.Alerts(), False
+        self._notes = Notifier("Calradia Companion", self._clicked)
         self._since = self._day = None   # when tracking began, and the last day it wrote down
         self.push = lambda event, data: None
         self.engine = self.static = self.schema = self.world = None
@@ -77,6 +80,7 @@ class Backend:
 
     def close(self):
         self._stop.set()
+        self._notes.close()
 
     # --- calls -------------------------------------------------------------
     def static_data(self):
@@ -196,7 +200,8 @@ class Backend:
                 continue
         return sorted(out, key=lambda r: -r["saved"])
 
-    def open_save(self, file):
+    def open_save(self, file, follow=False):
+        """follow: it was made while tracking, so what is new in it is told."""
         self.ready.wait()
         p = paths.saves_dir() / Path(file).name
         if p.suffix != ".sav" or not p.exists():
@@ -207,7 +212,47 @@ class Backend:
             self.world, self.save_path = w, p
             self._stamp = p.stat().st_mtime_ns
             self.store.settings({"save": p.name})
-            return {"file": p.name, **w.tables()}
+            self._attend(alerts.from_save(w, self._shops()), follow)
+            self._fresh = self._fresh or not follow
+            return {"file": p.name, **w.tables(), "alerts": self.alerts.view()}
+
+    # --- alerts ----------------------------------------------------------------
+    def _shops(self):
+        return {s["id"]: s["name"] for s in self.static["workshops"]}
+
+    def _attend(self, picture, tell):
+        """Bring the alerts up to date, and show what is new. True when the list on the page is out of date."""
+        new, changed = self.alerts.look(self._game(), picture, {k["sid"]: k["name"] for k in self.world.kingdoms.values()}, tell)
+        have = self._alert_choice()
+        rows = [r for r in new if r["kind"] not in have["off"]]
+        if rows and have["on"]:
+            lines = ["%s %s" % (r["who"][2], r["text"]) for r in rows]
+            urgent = rows[0]["urgent"]
+            if len(rows) == 1:
+                title, text = lines[0], rows[0]["date"]
+            else:
+                title, text = "%d things happened" % len(rows), "\n".join(lines[:3] + (["and %d more" % (len(rows) - 3)] if len(rows) > 3 else []))
+            self._notes.show(title, text, urgent, urgent and have["sound"])
+        return changed
+
+    def _clicked(self):
+        to_front("Calradia Companion")
+        self.push("home", {})
+
+    def _alert_choice(self):
+        return {"on": True, "sound": True, "off": [], **self.store.settings().get("alerts", {})}
+
+    def alert_settings(self, value=None):
+        """Which alerts Windows shows. Without a value: only read them."""
+        if value is not None:
+            off = value.get("off") if isinstance(value, dict) else None
+            if not isinstance(off, list) or not all(k in alerts.KINDS for k in off):
+                raise ValueError("Not alert settings")
+            self.store.settings({"alerts": {"on": bool(value.get("on")), "sound": bool(value.get("sound")), "off": off}})
+        return {"groups": alerts.GROUPS, **self._alert_choice()}
+
+    def alert_test(self):
+        return self._notes.show("This is a test", "Alerts from Calradia Companion look like this.", True, self._alert_choice()["sound"])
 
     @staticmethod
     def _save_key(name, meta, stamp):
@@ -314,6 +359,7 @@ class Backend:
         self._heard = time.time()
         self._trouble = self._followed = None
         self._since, self._day = time.time(), None
+        self._fresh = True   # the first live values only show where things stand
         return {"on": self.tracking, "live": livelink.installed(self.game)}
 
     def install_live(self, on):
@@ -375,7 +421,7 @@ class Backend:
                     self._stamp = stamp
                     self._other(game)
                     continue
-                self.push("world", self.open_save(newest.name))
+                self.push("world", self.open_save(newest.name, True))
                 self._trouble, self._followed = None, time.time()
             except (OSError, ValueError, SaveError) as e:
                 self._trouble = {"at": time.time(), "text": str(e)}
@@ -399,6 +445,9 @@ class Backend:
         if d.get("game") == self._game():
             self._told = None
             self.push("live", d)
+            if self._attend(alerts.from_live(d, self.alerts.now[1], self._shops()), not self._fresh):
+                self.push("alerts", self.alerts.view())
+            self._fresh = False
             if int(d["days"]) != self._day:
                 self._day = int(d["days"])
                 self.past.add_live(d["game"], d, self.world.clans[self.world.summary()["clan"]]["sid"])
@@ -418,6 +467,6 @@ class Backend:
             self.push("other", s and {k: s[k] for k in ("file", "character", "day")})
 
 
-API = ("static_data", "saves", "open_save", "history", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
+API = ("static_data", "saves", "open_save", "history", "alert_settings", "alert_test", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
        "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings", "home_settings",
        "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")

@@ -50,6 +50,7 @@ function setWorld(w, same) {
   forgetPictures(same && w.heroes); S.w = w; S.live = null; $("#switch").hidden = true;
   S.wb = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements", "parties"].map(k => [k, index(w[k])]));
   S.sid = Object.fromEntries(["heroes", "clans", "kingdoms", "settlements"].map(k => [k, new Map(w[k].map(x => [x.sid, x]))]));
+  setAlerts(w.alerts);
 }
 /* What is going on: shown on the tracking dot, and with `loud` also for a moment at the bottom. */
 const status = (t, loud) => { $("#status").textContent = t; $("#tinfo").title = t ? `Tracking status: ${t}` : "Tracking status"; if (loud) toast(t); };
@@ -117,6 +118,8 @@ window.onPush = (ev, d) => {
   if (!S.w) return;
   if (ev === "world") { const l = S.live, old = S.wb; setWorld(d, true); relinkDrawer(old); if (l) S.live = l; status(`New save loaded: ${S.w.summary.date}`, true); listSaves(d.file); refresh(); }
   if (ev === "live") { applyLive(d); $("#track").classList.add("live"); clearTimeout(window.liveT); window.liveT = setTimeout(() => $("#track").classList.remove("live"), 12000); $("#tinfo").title = `Tracking status: live values at ${new Date().toLocaleTimeString()}`; refresh(true, d); }
+  if (ev === "home") { HM.edit = false; location.hash = "#/home"; }
+  if (ev === "alerts") { setAlerts(d); if (/^(#\/home)?$/.test(location.hash)) refresh(true, {}); }
   if (ev === "day") { HY.stale = true; past(); }
   if (ev === "quiet") status("Following new saves. No live values: the game is closed or its live link is off");
   if (ev === "other") {
