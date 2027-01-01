@@ -1,11 +1,12 @@
 "use strict";
 /* Pictures of items and people. The game has no ready-made ones, so each is drawn here once from the game's own 3D model
-   (bdb/pictures.py reads it) and kept on disk. A picture's place in the page is <span class="pic" data-pic="item:some_id">. */
-const PIC = {have: new Map(), old: new Map(), ask: new Set(), draw: [], busy: false, gl: null};
+   (bdb/pictures.py reads it) and kept on disk. A picture's place in the page is <span class="pic" data-pic="item:some_id">;
+   lists use a little copy of their own, "icon:item:some_id", which needs far less of the model and is drawn much sooner. */
+const PIC = {have: new Map(), old: new Map(), ask: new Set(), draw: [], line: [], shrink: new Map(), rest: [], busy: false, gl: null, used: 0};
 const picKey = (kind, id) => `${kind}:${id}`;
 const picture = (kind, id, cls = "") => {
   if (id == null || id === "") return "";
-  const k = picKey(kind, id), url = PIC.have.get(k) ?? PIC.old.get(k);
+  const big = picKey(kind, id), k = kind === "hero" || /\bshow\b/.test(cls) ? big : "icon:" + big, url = PIC.have.get(k) ?? PIC.old.get(k) ?? PIC.have.get("icon:" + big);
   return `<span class="pic ${cls}${url === "" ? " none" : ""}" data-pic="${esc(k)}" aria-hidden="true">${url ? `<img src="${url}" alt="" decoding="sync">` : ""}</span>`;
 };
 /* An item's name with its small picture in front. html: the name, already escaped */
@@ -33,29 +34,64 @@ function setPicture(k, url) {
   for (const s of $$(`.pic[data-pic="${CSS.escape(k)}"]`)) fillPicture(s, url);
 }
 async function askPictures() {
-  const keys = [...PIC.ask].filter(k => !PIC.have.has(k)).slice(0, 200); PIC.ask.clear();
+  const keys = [...PIC.ask].filter(k => !PIC.have.has(k)).slice(0, 200); for (const k of [...PIC.ask]) if (PIC.have.has(k) || keys.includes(k)) PIC.ask.delete(k);
   if (!keys.length) return;
   const age = PIC.age;
   let got; try { got = await call("pictures", {keys}); } catch { return; }
   if (age !== PIC.age) return;
-  for (const k of keys) if (got[k] != null) setPicture(k, got[k]); else if (!PIC.draw.includes(k)) PIC.draw.push(k);
+  for (const k of keys) {
+    const p = got[k], todo = !p || p.old;
+    if (p?.old && !PIC.old.has(k)) { PIC.old.set(k, p.url); for (const s of spotsOf(k)) fillPicture(s, p.url); }
+    if (!todo) { setPicture(k, p.url); if (p.shrink) PIC.shrink.set(p.shrink, p.url); } else if (!PIC.draw.includes(k)) PIC.draw.push(k);
+  }
   drawPictures();
+  if (PIC.ask.size) askPictures();
 }
+const spotsOf = k => $$(`.pic[data-pic="${CSS.escape(k)}"]`);
+/* What to draw next: a large picture, then icons on screen, then others on this page, and with nothing else to do the rest of the game's items. */
+function nextPicture() {
+  let best = -1, rank = 0;
+  PIC.draw = PIC.draw.filter(k => spotsOf(k).length);                            // gone from the page before its turn came; asked for again when it returns
+  for (let i = 0; i < PIC.draw.length && rank < 3; i++) {
+    const k = PIC.draw[i], r = !k.startsWith("icon:") ? 3 : rank < 2 && spotsOf(k).some(s => { const b = s.getBoundingClientRect(); return b.height && b.bottom > 0 && b.top < innerHeight; }) ? 2 : 1;
+    if (r > rank) { rank = r; best = i; }
+  }
+  if (best >= 0) return {k: PIC.draw.splice(best, 1)[0]};
+  return PIC.rest.length && resting() ? {k: PIC.rest.shift(), spare: true} : null;
+}
+const resting = () => performance.now() - PIC.used > 800 && !/^#\/(map|smith\/forge)/.test(location.hash);
+for (const e of ["pointerdown", "pointermove", "wheel", "keydown", "scroll"]) addEventListener(e, () => PIC.used = performance.now(), {passive: true, capture: true});
 async function drawPictures() {
   if (PIC.busy) return;
   PIC.busy = true;
-  while (PIC.draw.length) {
-    const big = PIC.draw.findIndex(k => k.startsWith("hero:")), k = PIC.draw.splice(big < 0 ? 0 : big, 1)[0], age = PIC.age;
-    const spots = $$(`.pic[data-pic="${CSS.escape(k)}"]`);
-    if (!spots.length) continue;                       // gone from the page before its turn came; asked for again when it returns
-    let url = "", m = null;
-    try { m = await call("picture_model", {key: k}); if (m) url = drawModel(m); } catch (e) { console.warn("No picture for", k, e); }
-    if (age !== PIC.age) continue;
-    setPicture(k, url);
+  for (;;) {
+    while (PIC.line.length < 3) {                                                // the next models are fetched while one is being drawn
+      const n = nextPicture(); if (!n) break;
+      if (PIC.have.has(n.k) || PIC.line.some(x => x.k === n.k)) continue;
+      PIC.line.push({...n, age: PIC.age, job: call("picture_model", {key: n.k}).catch(e => { console.warn("No picture for", n.k, e); return null; })});
+      if (n.spare) break;
+    }
+    const n = PIC.line.shift(); if (!n) break;
+    let url = ""; const m = await n.job;
+    try { if (m) url = drawModel(m); } catch (e) { console.warn("No picture for", n.k, e); }
     if (url) call("picture_save", {file: m.file, picture: url}).catch(() => {});
-    await new Promise(r => setTimeout(r));
+    if (n.age === PIC.age || n.spare) setPicture(n.k, url);
+    await new Promise(r => setTimeout(r, n.spare ? 40 : 0));
   }
   PIC.busy = false;
+  if (PIC.shrink.size && resting()) for (const [file, url] of [...PIC.shrink].slice(0, 20)) { PIC.shrink.delete(file); shrinkPicture(file, url); }
+  if (PIC.rest.length || PIC.shrink.size) { clearTimeout(PIC.later); PIC.later = setTimeout(drawPictures, 400); }
+}
+/* A little copy of a large picture that is already there. */
+async function shrinkPicture(file, url) {
+  const i = new Image(); i.src = url; try { await i.decode(); } catch { return; }
+  const c = document.createElement("canvas"); c.width = c.height = ICON_SIZE; const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(i, 0, 0, ICON_SIZE, ICON_SIZE);
+  call("picture_save", {file, picture: c.toDataURL("image/webp", .9)}).catch(() => {});
+}
+/* Once the app has settled, draw the icons nobody has looked at yet, so lists open with theirs in place. */
+async function drawAhead() {
+  try { PIC.rest = await call("pictures_missing"); } catch { return; }
+  drawPictures();
 }
 /* Another save numbers people afresh and has its own crafted weapons. people: everyone in a later save of the same campaign;
    their last pictures stay up until it is known whether they look different now. */
@@ -64,10 +100,10 @@ function forgetPictures(people) {
   const last = k => PIC.have.get(k) ?? PIC.old.get(k), keep = new Map();
   if (people) {
     for (const h of people) { const was = S.sid.heroes.get(h.sid), url = was && last(picKey("hero", was.id)); if (url) keep.set(picKey("hero", h.id), url); }
-    for (const [k, url] of [...PIC.old, ...PIC.have]) if (url && k.startsWith("item:")) keep.set(k, url);
+    for (const [k, url] of [...PIC.old, ...PIC.have]) if (url && /^(icon:)?(item|piece):/.test(k)) keep.set(k, url);
   }
   PIC.old = keep;
-  for (const k of [...PIC.have.keys()]) if (k.startsWith("hero:") || (k.startsWith("item:") && !S.by.items?.has(k.slice(5)))) PIC.have.delete(k);
+  for (const k of [...PIC.have.keys()]) { const [, kind, id] = k.match(/^(?:icon:)?(\w+):(.*)$/s) || []; if (kind === "hero" || (kind === "item" && !S.by.items?.has(id))) PIC.have.delete(k); }
 }
 
 /* ---- drawing ---- */
@@ -138,7 +174,7 @@ void main() {
   float al = soft ? a.a / max(cut, .01) : 1.;
   color = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * al, al);
 }`;
-const PIC_SIZE = 1024;
+const PIC_SIZE = 1024, ICON_SIZE = 144;                 // large enough for the biggest icon on a sharp screen
 function picContext() {
   if (PIC.gl && !PIC.gl.isContextLost()) return PIC.gl;
   const c = document.createElement("canvas"); c.width = c.height = PIC_SIZE;
@@ -263,7 +299,8 @@ function drawModel(m) {
   const thin = m.view === "Polearm" && hi[2] - lo[2] > 1.3;
   if (thin) { k *= 1.7; cx = b[0] - .95 / k; cy = b[1] - .95 / k; }          // long shafts: the business end
   if (person) { cy = b[1] - .19; k = 2 / .52; deep = 2; }
-  gl.viewport(0, 0, PIC_SIZE, PIC_SIZE); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const size = m.small ? ICON_SIZE : person ? 480 : 400, full = m.small ? 2 * size : PIC_SIZE;
+  gl.viewport(0, 0, full, full); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
   gl.uniformMatrix3fv(u.turn, false, [0, 1, 2].flatMap(c => [0, 1, 2].map(r => T[r][c])));
   gl.uniform4f(u.fit, cx, cy, k, k); gl.uniform2f(u.depth, cz, .9 / deep); gl.uniform1f(u.near, person ? 1.8 : 0); gl.uniform1f(u.spread, person ? 0 : k * .4);
@@ -283,9 +320,9 @@ function drawModel(m) {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
   for (const p of parts) if (/hair|beard|brow/.test(p.role)) show(p, true);
   gl.bindVertexArray(null); free.forEach(f => f());
-  const size = person ? 480 : 400, half = document.createElement("canvas"), c = document.createElement("canvas");
+  const half = document.createElement("canvas"), c = document.createElement("canvas");
   half.width = half.height = size * 2; c.width = c.height = size;
-  let g = half.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(gl.canvas, 0, 0, size * 2, size * 2);
+  let g = half.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(gl.canvas, 0, PIC_SIZE - full, full, full, 0, 0, size * 2, size * 2);
   g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(half, 0, 0, size, size);
   return c.toDataURL("image/webp", .9);
 }

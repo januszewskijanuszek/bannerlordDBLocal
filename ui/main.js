@@ -202,6 +202,7 @@ async function start() {
     markView(); route();
     const l = await listSaves(), want = l.find(s => s.file === st.settings.save) || l[0];
     if (want) { $("#save").value = want.file; await openSave(want.file); }
+    setTimeout(drawAhead, 3000);
   } catch (e) { $("#view").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 if (window.pywebview?.api?.call) start(); else window.addEventListener("pywebviewready", start);

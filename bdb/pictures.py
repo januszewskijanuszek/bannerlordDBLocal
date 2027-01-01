@@ -72,6 +72,7 @@ class Pictures:
         self.lock = threading.Lock()
         self._ids = None
         self._heads = {}
+        self._was = {}           # new picture -> the one from an older drawing style that it replaces
 
     # --- the game's files ----------------------------------------------------
     def _open(self):
@@ -111,8 +112,8 @@ class Pictures:
         return {"name": e["name"], "maps": {k: v for k, v in maps.items() if k < 6}, "words": words, "shader": shader}
 
     @staticmethod
-    def _texture(e):
-        """A texture's compressed picture data with its smaller copies, at the largest size stored."""
+    def _texture(e, top=512):
+        """A texture's compressed picture data with its smaller copies, at the largest size stored up to top."""
         m = e["meta"]
         o = _strings(m, 28 + struct.unpack_from("<I", m, 24)[0] + 13)[1]
         w, h = struct.unpack_from("<II", m, o + 5)
@@ -132,7 +133,7 @@ class Pictures:
             if max(w, h) == 1:
                 break
             w, h = max(1, w // 2), max(1, h // 2)
-        keep = [x for x in levels if max(x[:2]) <= 512] or levels[-1:]
+        keep = [x for x in levels if max(x[:2]) <= top] or levels[-1:]
         a = keep[0][2]
         return {"format": f, "levels": [[w, h, o - a, n] for w, h, o, n in keep], "data": _b64(d[a:keep[-1][2] + keep[-1][3]])} if full[0] else None
 
@@ -168,8 +169,9 @@ class Pictures:
         return {"index": d[4:t], "color": cut(0), "uv": cut(2), "pos": cut(4), "normal": cut(6), "tangent": cut(7)}
 
     # --- scenes ----------------------------------------------------------------
-    def _scene(self, most=1024):
-        return {"parts": [], "textures": [], "_at": {}, "_most": most}
+    def _scene(self, most=1024, small=False):
+        """most: how large the textures cut for one part may be. small: for a little icon, so send little."""
+        return {"parts": [], "textures": [], "small": small, "_at": {}, "_most": 256 if small else most}
 
     def _add(self, scene, mesh, material=None, only=None, **how):
         """Put a model into the scene; False when the game has no such model."""
@@ -189,7 +191,7 @@ class Pictures:
         m, maps = self._material(mat), {}
         for slot, t in m["maps"].items():
             if t["id"] not in scene["_at"]:
-                x = self._texture(t)
+                x = self._texture(t, 128 if scene["small"] else 512)
                 scene["_at"][t["id"]] = len(scene["textures"]) if x else None
                 if x:
                     scene["textures"].append(x)
@@ -208,7 +210,7 @@ class Pictures:
         uv, (w, h) = array("f", s["uv"]), scene["textures"][maps[0]]["levels"][0][:2]
         u, v = uv[::2], uv[1::2]
         box = min(u), min(v), max(u), max(v)
-        if max((box[2] - box[0]) * w, (box[3] - box[1]) * h) > 400:
+        if max((box[2] - box[0]) * w, (box[3] - box[1]) * h) > (100 if scene["small"] else 400):
             return None
         got = self._tiles.cut(name, box, scene["_most"])
         if not got:
@@ -222,11 +224,15 @@ class Pictures:
 
     def _done(self, scene):
         del scene["_at"], scene["_most"]
+        used = sorted({i for p in scene["parts"] for i in p["maps"].values()})      # cut textures leave the whole ones without a use
+        scene["textures"] = [scene["textures"][i] for i in used]
+        for p in scene["parts"]:
+            p["maps"] = {k: used.index(i) for k, i in p["maps"].items()}
         return scene
 
-    def _item(self, look):
+    def _item(self, look, small=False):
         """look: {"kind", "meshes": [[model, height, scale along, scale across]], "materials": [...]}"""
-        scene = self._scene(2048 if look["kind"].startswith("Piece") else 1024)
+        scene = self._scene(2048 if look["kind"].startswith("Piece") else 1024, small)
         for mesh, at, along, across in look["meshes"]:
             swap = None
             if look.get("coat"):
@@ -332,31 +338,54 @@ class Pictures:
 
     # --- calls -----------------------------------------------------------------
     @staticmethod
-    def _name(spec):
-        return hashlib.sha1(repr((VERSION, spec)).encode()).hexdigest()[:24]
+    def _name(spec, small=False, version=VERSION):
+        return hashlib.sha1(repr((version, spec)).encode()).hexdigest()[:24] + ("s" if small else "")
 
-    def get(self, spec):
-        """The finished picture as a data url, or None when it still has to be drawn."""
-        try:
-            d = (self.cache / (self._name(spec) + ".webp")).read_bytes()
-        except OSError:
-            return None
-        return "data:image/webp;base64," + _b64(d)
+    def warm(self):
+        """Read the list of the game's models ahead of the first picture."""
+        with self.lock:
+            self._open()
 
-    def model(self, spec):
+    def get(self, spec, small=False):
+        """A finished picture: {"url"}. With "shrink" it is the large one and the little one is still to be made from it, under that
+        name. With "old" it was drawn in an earlier style: good enough until the new one is there. None when there is nothing yet."""
+        def read(name):
+            try:
+                return "data:image/webp;base64," + _b64((self.cache / (name + ".webp")).read_bytes())
+            except OSError:
+                return None
+        url = read(self._name(spec, small))
+        if url:
+            return {"url": url}
+        url = small and read(self._name(spec))
+        if url:
+            return {"url": url, "shrink": self._name(spec, True)}
+        url = read(self._name(spec, version=VERSION - 1))
+        return {"url": url, "old": True} if url else None
+
+    def missing(self, specs):
+        """Of {key: spec}, the keys whose little icon has to be drawn from the model."""
+        there = {f.stem for f in self.cache.glob("*.webp")}
+        return [k for k, s in specs.items() if self._name(s, True) not in there and self._name(s) not in there]
+
+    def model(self, spec, small=False):
         """Everything needed to draw it, or None when the game has no model for it."""
         with self.lock:
             self._open()
-            m = self._person(spec["person"]) if "person" in spec else self._item(spec)
-        return m and {**m, "file": self._name(spec)}
+            m = self._person(spec["person"]) if "person" in spec else self._item(spec, small)
+        name = self._name(spec, small)
+        self._was[name] = self._name(spec, version=VERSION - 1)
+        return m and {**m, "file": name}
 
     def keep(self, name, url):
         """Store a drawn picture under the name its model came with."""
         start = "data:image/webp;base64,"
-        if not re.fullmatch(r"[0-9a-f]{24}", str(name)) or not isinstance(url, str) or not url.startswith(start) or len(url) > MAX_PICTURE:
+        if not re.fullmatch(r"[0-9a-f]{24}s?", str(name)) or not isinstance(url, str) or not url.startswith(start) or len(url) > MAX_PICTURE:
             raise ValueError("Not a picture")
         d = base64.b64decode(url[len(start):], validate=True)
         if d[:4] != b"RIFF" or d[8:12] != b"WEBP":
             raise ValueError("Not a picture")
         self.cache.mkdir(parents=True, exist_ok=True)
         (self.cache / (name + ".webp")).write_bytes(d)
+        if name in self._was:
+            (self.cache / (self._was.pop(name) + ".webp")).unlink(missing_ok=True)

@@ -56,6 +56,8 @@ class Backend:
             self.error = "%s" % e
         self.ready.set()
         threading.Thread(target=self._watch, daemon=True).start()
+        if not self.error:
+            threading.Thread(target=self._pictures.warm, daemon=True).start()
 
     def close(self):
         self._stop.set()
@@ -84,8 +86,9 @@ class Backend:
             return Banners(self.game, paths.USERDATA / "banners").urls(w.banners())
 
     def _look(self, key):
-        """What has to be drawn for a picture: "item:<id>", "piece:<id>" or "hero:<id>"; None when there is nothing to draw."""
-        kind, _, id = str(key).partition(":")
+        """What has to be drawn for a picture: "item:<id>", "piece:<id>" or "hero:<id>", with "icon:" in
+        front for the little one used in lists; None when there is nothing to draw."""
+        kind, _, id = str(key).removeprefix("icon:").partition(":")
         w = self.world
         if kind == "item":
             look = self.engine.looks.get(id)
@@ -107,18 +110,24 @@ class Backend:
         return {"person": {**face, "wear": wear, "dyes": face["dyes"] or list(UNDYED)}}
 
     def pictures(self, keys):
-        """{key: finished picture}; null when it still has to be drawn, empty when it cannot be."""
+        """{key: {"url", ...}} as Pictures.get has it; null when it still has to be drawn, an empty url when it cannot be."""
         self.ready.wait()
         out = {}
         for k in list(keys)[:200]:
             look = self._look(k)
-            out[k] = self._pictures.get(look) if look else ""
+            out[k] = self._pictures.get(look, str(k).startswith("icon:")) if look else {"url": ""}
         return out
+
+    def pictures_missing(self):
+        """The little icons of the game's own items and parts that were never drawn."""
+        self.ready.wait()
+        keys = ["icon:item:" + i["id"] for i in self.static["items"]] + ["icon:piece:" + p["id"] for p in self.static["pieces"]]
+        return self._pictures.missing({k: s for k, s in ((k, self._look(k)) for k in keys) if s})
 
     def picture_model(self, key):
         """The game's model behind a picture, for the page to draw."""
         look = self._look(key)
-        return self._pictures.model(look) if look else None
+        return self._pictures.model(look, str(key).startswith("icon:")) if look else None
 
     def picture_save(self, file, picture):
         """Keep a drawn picture, so it is drawn only once."""
@@ -352,4 +361,4 @@ class Backend:
 
 API = ("static_data", "saves", "open_save", "hero", "party", "settlement", "save_designs", "forge", "parse_code", "optimize",
        "cancel_optimize", "list_saved", "save_entry", "delete_entry", "community", "track", "track_info", "install_live", "map_art", "banners", "map_settings", "menu_settings",
-       "pictures", "picture_model", "picture_save", "drawer_settings", "forge_settings")
+       "pictures", "pictures_missing", "picture_model", "picture_save", "drawer_settings", "forge_settings")
